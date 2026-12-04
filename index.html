@@ -1,197 +1,178 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tool Index</title>
-  <link rel="stylesheet" href="assets/style.css">
-  <style>
-    /* Optional: embedded styles if not added in assets/style.css */
-    .special-links {
-      background-color: #f5f5e5; /* Soft beige-yellow */
-      border-left: 5px solid #d4af37; /* Gold accent */
-      padding: 1em;
-      margin-top: 2em;
-    }
-
-    .tool.special a {
-      color: #8a4b08; /* Warm brown tone */
-      font-weight: bold;
-    }
-
-    .tool-category {
-      margin-bottom: 2em;
-    }
-
-    .tool {
-      margin-bottom: 1em;
-    }
-
-    .tool a {
-      display: block;
-      font-size: 1.2em;
-      color: #0066cc;
-      text-decoration: none;
-    }
-
-    .description {
-      font-size: 0.9em;
-      color: #333;
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>inat-helpers — iNaturalist tools &amp; pages</title>
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<script src="assets/nav.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--fg)}
+main{max-width:900px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:16px;margin:28px 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.sub{margin:0 0 18px;color:var(--mut)}
+.search{margin-bottom:6px}
+input{width:100%;padding:9px 11px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--card);color:var(--fg);font:inherit}
+a.card{text-decoration:none;color:inherit;display:block;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:13px 16px;margin-bottom:10px;transition:border-color .15s}
+a.card:hover{border-color:var(--ac)}
+a.card .card-name{font-weight:700;font-size:15px}
+a.card .card-path{display:block;font-size:12px;color:var(--mut);margin-top:2px;font-family:var(--mono)}
+a.card .card-desc{display:block;font-size:.85rem;color:var(--mut);margin-top:4px}
+</style>
 </head>
 <body>
-  <h1>iNaturalist Tool Library</h1>
+<main>
+  <h1>inat-helpers</h1>
+  <p class="sub">Helper tools and pages for iNaturalist data, published via GitHub Pages.</p>
+  <div class="search"><input id="q" type="search" placeholder="Filter tools by name, path or description…" autocomplete="off"></div>
   <div id="tool-container"></div>
+</main>
 
-  <script>
-    const tools = [
-      {
-        name: "New Taxa Tool",
-        file: "new-taxa-user.html",
-        category: "Users specific tool",
-        description: "A tool that helps a user to quickly identify if they observed species for the first time within a given time period."
-      },
-      {
-        name: "ZPIN Tool",
-        file: "ZPIN-user.html",
-        category: "Users specific tool",
-        description: "Tool that helps a user identify how many observations they have already contributed from ZPIN protected area in Luxembourg and which ones were not yet visited."
-      },
-      {
-        name: "User TOD slider",
-        file: "daily-user-map-timeline.html",
-        category: "Users specific tool",
-        description: "check for issues in location via time."
-      },
-      {
-        name: "Top users in Luxembourg",
-        file: "top-users-lux.html",
-        category: "Users specific tool",
-        description: "Gives a simple list of the op users in Luxembourg."
-      },
-      {
-        name: "compare users species lists",
-        file: "compare_species_user.html",
-        category: "Users specific tool",
-        description: "Tool to quickly compare the species lists of two users."
-     },
-      {
-        name: "Yearly species observation histogram",
-        file: "species-yearly-histogram.html",
-        category: "Luxembourg specific tool",
-        description: "Lookup a species name to generate yearly histograms of number of observations."
-      },
-      {
-        name: "Yearly observation histogram Luxembourg",
-        file: "inat-Lux-yearly-evolution.html",
-        category: "Luxembourg specific tool",
-        description: "Check the currently yearly evolution of observations share from Luxemoburg on iNaturalist."
-      },
-      {
-        name: "CNC 2025 user overview",
-        file: "CNC2025-users.html",
-        category: "CNC specific tool",
-        description: "Get an overview of the CNC 2025 user activity."
-      },
-      {
-        name: "CNC quick data overview",
-        file: "CNC-data-overview.html",
-        category: "CNC specific tool",
-        description: "Get an quick overview of the CNC data."
-      },
-      {
-        name: "Places",
-        file: "places.html",
-        category: "Other",
-        description: "testing tool."
-      },
-      {
-        name: "First Record Detector",
-        file: "FirstRecordDetector.html",
-        category: "Luxembourg specific tool",
-        description: "Find first iNat records for Luxembourg"
-      },
-        {
-        name: "Record Detective",
-        file: "RecordDetective(minimal).html",
-        category: "Luxembourg specific tool",
-        description: "Find potential first iNat records, errors, and long unseen species for Luxembourg"
-      }
-      
-    ];
+<script>
+const tools = [
+  {
+    name: "New Taxa Tool",
+    file: "Tools/new-taxa-user.html",
+    category: "Users specific tool",
+    description: "A tool that helps a user to quickly identify if they observed species for the first time within a given time period."
+  },
+  {
+    name: "ZPIN Tool",
+    file: "Tools/ZPIN-user.html",
+    category: "Users specific tool",
+    description: "Tool that helps a user identify how many observations they have already contributed from ZPIN protected area in Luxembourg and which ones were not yet visited."
+  },
+  {
+    name: "User TOD slider",
+    file: "Tools/daily-user-map-timeline.html",
+    category: "Users specific tool",
+    description: "Check for issues in location via time."
+  },
+  {
+    name: "Top users in Luxembourg",
+    file: "Tools/top-users-lux.html",
+    category: "Users specific tool",
+    description: "Gives a simple list of the top users in Luxembourg."
+  },
+  {
+    name: "Compare users species lists",
+    file: "Tools/compare_species_user.html",
+    category: "Users specific tool",
+    description: "Tool to quickly compare the species lists of two users."
+  },
+  {
+    name: "Observations timeline (user × place)",
+    file: "Tools/location_histogram.html",
+    category: "Users specific tool",
+    description: "Yearly observation histogram for a user and/or a place."
+  },
+  {
+    name: "Yearly species observation histogram",
+    file: "Tools/species-yearly-histogram.html",
+    category: "Luxembourg specific tool",
+    description: "Lookup a species name to generate yearly histograms of number of observations."
+  },
+  {
+    name: "Yearly observation histogram Luxembourg",
+    file: "Tools/inat-Lux-yearly-evolution.html",
+    category: "Luxembourg specific tool",
+    description: "Check the currently yearly evolution of observations share from Luxembourg on iNaturalist."
+  },
+  {
+    name: "Observers in Luxembourg (last 7 days)",
+    file: "Tools/lux-last-week-users.html",
+    category: "Luxembourg specific tool",
+    description: "Observers active in Luxembourg over the last 7 days, with observation and species counts."
+  },
+  {
+    name: "Luxembourg communes",
+    file: "Tools/communes.html",
+    category: "Luxembourg specific tool",
+    description: "Communes of Luxembourg with area, population and iNaturalist place ID."
+  },
+  {
+    name: "New species in Luxembourg",
+    file: "Tools/iNat-new-species.html",
+    category: "Luxembourg specific tool",
+    description: "Species observed in Luxembourg with observation counts, filterable by user, quality grade and taxonomic rank."
+  },
+  {
+    name: "First Record Detector",
+    file: "Tools/FirstRecordDetector.html",
+    category: "Luxembourg specific tool",
+    description: "Find first iNat records for Luxembourg."
+  },
+  {
+    name: "Record Detective",
+    file: "Tools/RecordDetective(minimal).html",
+    category: "Luxembourg specific tool",
+    description: "Find potential first iNat records, errors, and long unseen species for Luxembourg."
+  },
+  {
+    name: "CNC 2025 user overview",
+    file: "Tools/CNC2025-users.html",
+    category: "CNC specific tool",
+    description: "Get an overview of the CNC 2025 user activity."
+  },
+  {
+    name: "CNC quick data overview",
+    file: "Tools/CNC-data-overview.html",
+    category: "CNC specific tool",
+    description: "Get a quick overview of the CNC data."
+  },
+  {
+    name: "Places",
+    file: "Tools/places.html",
+    category: "Other",
+    description: "Search iNaturalist places (testing tool)."
+  },
+  {
+    name: "Useful links",
+    file: "pages/links.html",
+    category: "Resources",
+    description: "Collection of useful links."
+  }
+];
 
-    const specialLinks = [
-      {
-        name: "Useful links",
-        file: "pages/links.html",
-        description: "Collection of useful links."
-      }
-    ];
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 
-    // Group tools by category
-    const grouped = tools.reduce((acc, tool) => {
-      if (!acc[tool.category]) acc[tool.category] = [];
-      acc[tool.category].push(tool);
-      return acc;
-    }, {});
+const container = document.getElementById("tool-container");
+const q = document.getElementById("q");
 
-    const container = document.getElementById("tool-container");
+function render() {
+  const needle = q.value.trim().toLowerCase();
+  const grouped = tools.reduce((acc, tool) => {
+    if (!acc[tool.category]) acc[tool.category] = [];
+    acc[tool.category].push(tool);
+    return acc;
+  }, {});
 
-    for (const category in grouped) {
-      const section = document.createElement("div");
-      section.className = "tool-category";
+  container.innerHTML = Object.keys(grouped).map(category => {
+    const cards = grouped[category].filter(t =>
+      !needle ||
+      t.name.toLowerCase().includes(needle) ||
+      t.file.toLowerCase().includes(needle) ||
+      t.description.toLowerCase().includes(needle)
+    );
+    if (!cards.length) return "";
+    return `<section>
+      <h2>${esc(category)}</h2>
+      ${cards.map(t => `<a class="card" href="${esc(encodeURI(t.file))}">
+        <span class="card-name">${esc(t.name)}</span>
+        <span class="card-path">${esc(t.file)}</span>
+        <span class="card-desc">${esc(t.description)}</span>
+      </a>`).join('')}
+    </section>`;
+  }).join('') || `<p class="sub">No tools match your filter.</p>`;
+}
 
-      const heading = document.createElement("h2");
-      heading.textContent = category;
-      section.appendChild(heading);
-
-      grouped[category].forEach(tool => {
-        const toolDiv = document.createElement("div");
-        toolDiv.className = "tool";
-
-        const link = document.createElement("a");
-        link.href = `Tools/${tool.file}`;
-        link.textContent = tool.name;
-
-        const desc = document.createElement("div");
-        desc.className = "description";
-        desc.textContent = tool.description;
-
-        toolDiv.appendChild(link);
-        toolDiv.appendChild(desc);
-        section.appendChild(toolDiv);
-      });
-
-      container.appendChild(section);
-    }
-
-    // Add separate section for useful links
-    const linksSection = document.createElement("div");
-    linksSection.className = "tool-category special-links";
-
-    const linksHeading = document.createElement("h2");
-    linksHeading.textContent = "Useful Resources";
-    linksSection.appendChild(linksHeading);
-
-    specialLinks.forEach(linkObj => {
-      const linkDiv = document.createElement("div");
-      linkDiv.className = "tool special";
-
-      const link = document.createElement("a");
-      link.href = linkObj.file;
-      link.textContent = linkObj.name;
-
-      const desc = document.createElement("div");
-      desc.className = "description";
-      desc.textContent = linkObj.description;
-
-      linkDiv.appendChild(link);
-      linkDiv.appendChild(desc);
-      linksSection.appendChild(linkDiv);
-    });
-
-    container.appendChild(linksSection);
-  </script>
+q.addEventListener("input", render);
+render();
+</script>
 </body>
 </html>
