@@ -16,7 +16,7 @@ test suite, no package build — scripts are run directly.
 |---|---|
 | `birdnet2inat/` | `uploadGo-ina-v5-pyinat.py` — tkinter GUI that uploads BirdNET audio detections (`.m4a`/`.flac` filenames encode species/confidence/timestamp) as iNaturalist observations via `pyinaturalist`. Optional deps degrade gracefully (ttkbootstrap, tkinterdnd2, matplotlib, ffmpeg). |
 | `iNat2localDwC/` | Personal iNaturalist backup app. `app/inat2dwc.py` (CLI+GUI sync engine, SQLite mirror → Darwin Core Archive export), `app/inat2dwc_gui.py`, `app/media_sync.py` (bulk photo/sound download with sha256 bookkeeping), `app/zenodo_upload.py` (publish DwC-A as new Zenodo version). Full docs in `iNat2localDwC/README.md`. |
-| `Tools/` | 16 standalone static HTML dashboards/visualizations (user stats, species histograms, maps, …). No build step; edit in place. |
+| `Tools/` | 6 standalone static HTML tools (user tools, Luxembourg stats, record tools, CNC, places, AR viewer), merged into tabbed single files. Shared look & feel via `assets/theme.css` + `assets/tools.css`; all iNaturalist querying goes through `assets/inat.js` (API v2, rate-limit aware). No build step; edit in place. |
 | `index.html`, `pages/`, `assets/` | GitHub Pages site shell linking the tools. |
 
 ## Conventions

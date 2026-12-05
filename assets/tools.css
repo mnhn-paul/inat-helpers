@@ -1,0 +1,96 @@
+/* inat-helpers — shared component styles for the tool pages.
+   -----------------------------------------------------------
+   Load after theme.css on every tool page:
+
+       <link rel="stylesheet" href="../assets/theme.css">
+       <link rel="stylesheet" href="../assets/tools.css">
+       <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+       <script src="../assets/nav.js"></script>
+       <script src="../assets/inat.js"></script>
+
+   Provides the common building blocks every tool uses: page wrap, tab
+   strip, control bars, form fields, buttons, tables, autocomplete
+   dropdowns, spinner, status lines, chart/map boxes and KPI cards.
+   Page-specific rules go in the page's own <style> block.
+*/
+
+/* ---------- page layout ---------- */
+.ih-wrap{max-width:1150px;margin:0 auto;padding:6px 18px 48px}
+.ih-wrap h1{font-size:22px;margin:14px 0 4px}
+.ih-sub{margin:0 0 6px;color:var(--mut);font-size:.92rem}
+
+/* ---------- tab strip (merged multi-tool pages) ---------- */
+.tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:2px solid var(--bd);margin:16px 0 18px}
+.tab-btn{padding:9px 15px;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}
+.tab-btn:hover{color:var(--fg)}
+.tab-btn.active{color:var(--fg);border-bottom-color:var(--ac)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* ---------- control bar + fields ---------- */
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;background:var(--card);border:1px solid var(--bd);padding:14px 16px;margin-bottom:16px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:150px}
+.field.grow{flex:1 1 220px}
+.field>label{font-size:11.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.field input,.field select,.controls input,.controls select{
+  padding:8px 10px;border:1px solid var(--bd);border-radius:var(--radius-sm);
+  background:var(--bg);color:var(--fg);font:inherit;min-width:0;
+}
+.controls input[type="date"],.controls input[type="number"]{padding:7px 10px}
+
+/* ---------- buttons ---------- */
+.btn{padding:9px 16px;background:var(--ac);color:var(--on-ac);border:0;font:inherit;font-weight:600;cursor:pointer}
+.btn:hover{background:var(--ac-h);color:var(--on-ac)}
+.btn.ghost{background:transparent;color:var(--ac);border:1px solid var(--bd)}
+.btn.ghost:hover{border-color:var(--ac);background:var(--ac2);color:var(--ac-h)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.small{padding:5px 10px;font-size:.85rem}
+
+/* ---------- tables ---------- */
+.ih-table-wrap{overflow-x:auto;border:1px solid var(--bd);background:var(--card)}
+table.ih-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.ih-table th,.ih-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--bd);vertical-align:middle}
+.ih-table thead th{background:var(--ac2);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);white-space:nowrap}
+.ih-table th.sortable{cursor:pointer;user-select:none}
+.ih-table th.sortable:hover{color:var(--fg)}
+.ih-table th.sorted-asc::after{content:" ▲"}
+.ih-table th.sorted-desc::after{content:" ▼"}
+.ih-table tbody tr:hover{background:var(--ac2)}
+.ih-table img.thumb{width:44px;height:44px;object-fit:cover}
+.ih-table .num,.ih-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.ih-table td.italic,.italic{font-style:italic}
+
+/* ---------- autocomplete dropdown ---------- */
+.ac-wrap{position:relative}
+.ac{position:absolute;top:100%;left:0;right:0;z-index:60;display:none;background:var(--card);border:1px solid var(--bd);box-shadow:var(--sh);max-height:260px;overflow-y:auto}
+.ac-item{display:flex;align-items:center;gap:9px;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--bd)}
+.ac-item:last-child{border-bottom:0}
+.ac-item:hover{background:var(--ac2)}
+.ac-item img{width:28px;height:28px;border-radius:50%;flex:none}
+.ac-item small{color:var(--mut)}
+
+/* ---------- status, notices, spinner ---------- */
+.ih-status{margin:8px 0;color:var(--mut);font-size:.9rem;min-height:1.2em}
+.ih-status.err{color:var(--err);font-weight:600}
+.ih-status.ok{color:var(--ac)}
+.ih-notice{padding:10px 14px;border:1px solid var(--bd);background:var(--ac2);margin:10px 0;font-size:.92rem}
+.ih-notice.err{border-color:var(--err);background:var(--err2);color:var(--err)}
+.ih-spinner{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(0,28,38,.45)}
+.ih-spinner.on{display:flex}
+.ih-spinner-wheel{width:46px;height:46px;border:5px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:ih-spin 1s linear infinite}
+.ih-spinner-msg{color:#fff;font-weight:600}
+@keyframes ih-spin{to{transform:rotate(360deg)}}
+
+/* ---------- content boxes ---------- */
+.chart-box{background:var(--card);border:1px solid var(--bd);padding:14px 16px;margin:14px 0}
+.chart-box h3{margin:0 0 8px;font-size:15px}
+.map-box{height:420px;border:1px solid var(--bd);z-index:0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--card);border:1px solid var(--bd);padding:12px 14px}
+.kpi .kpi-v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.kpi .kpi-l{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.muted{color:var(--mut)}
+.small{font-size:.85rem}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.section-title{font-size:16px;margin:22px 0 8px}
+pre.api-log{max-height:160px;overflow-y:auto;background:var(--soft);border:1px solid var(--bd);padding:10px;font-size:.78rem;margin:10px 0}

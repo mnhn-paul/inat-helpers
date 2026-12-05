@@ -711,7 +711,7 @@ function buildQuery(lat, lng, page) {
     params.set("d1", from.toISOString().slice(0, 10));
     params.set("d2", now.toISOString().slice(0, 10));
   }
-  return `https://api.inaturalist.org/v1/observations?${params.toString()}`;
+  return `https://api.inaturalist.org/v2/observations?${params.toString()}`;
 }
 
 async function fetchObservations(force) {
@@ -1111,7 +1111,7 @@ async function toggleSpecies() {
     params.set("iconic_taxa", [...filters.taxa].join(","));
   $("spList").textContent = "Loading…";
   try {
-    const res = await fetch("https://api.inaturalist.org/v1/observations/species_counts?" + params.toString());
+    const res = await fetch("https://api.inaturalist.org/v2/observations/species_counts?" + params.toString());
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     const list = $("spList");

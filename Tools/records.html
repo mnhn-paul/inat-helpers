@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Record tools — iNaturalist Luxembourg</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tools.css">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script src="../assets/nav.js"></script>
+<script src="../assets/inat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  .sel-info{background:var(--ac2);border-left:4px solid var(--ac);padding:10px 14px;margin:10px 0}
+  .gbif-loading{color:var(--mut);font-style:italic}
+  .rank-mismatch{font-size:.8em;color:var(--warn)}
+  .progress{width:100%;background:var(--soft);border:1px solid var(--bd);margin:10px 0;display:none}
+  .progress>div{height:18px;width:0;background:var(--ac);color:var(--on-ac);font-size:11px;line-height:18px;text-align:center;transition:width .3s}
+</style>
+</head>
+<body>
+<div class="ih-wrap">
+  <h1>Record tools — Luxembourg</h1>
+  <p class="ih-sub">Find first records and other notable records for Luxembourg on iNaturalist, cross-checked against GBIF. Both tools query the same iNaturalist species-counts data for the Grand-Duchy of Luxembourg (place 120582).</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="frd">First Record Detector</button>
+    <button class="tab-btn" data-tab="rd">Record Detective</button>
+  </div>
+
+  <!-- ================= First Record Detector ================= -->
+  <section class="tab-panel active" id="tab-frd">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="frd-taxon">Taxon (optional filter)</label>
+        <input type="text" id="frd-taxon" placeholder="Enter taxon name (min 3 characters)" autocomplete="off">
+        <div class="ac" id="frd-ac"></div>
+      </div>
+    </div>
+    <div class="sel-info" id="frd-sel" style="display:none">
+      Selected taxon: <strong id="frd-sel-name"></strong> · rank <span id="frd-sel-rank"></span> · id <span id="frd-sel-id"></span>
+      <button class="btn ghost small" id="frd-clear">Clear</button>
+    </div>
+    <div class="controls">
+      <div class="field"><label for="frd-quality">Quality</label>
+        <select id="frd-quality"><option value="verifiable=true">Verifiable</option><option value="quality_grade=research">Research grade</option></select></div>
+      <div class="field"><label for="frd-rank">Taxonomic rank</label>
+        <select id="frd-rank"><option value="genus">Genus</option><option value="species">Species</option></select></div>
+      <div class="field"><label for="frd-d1">Start date</label><input type="date" id="frd-d1"></div>
+      <div class="field"><label for="frd-d2">End date</label><input type="date" id="frd-d2"></div>
+      <div class="field grow"><label for="frd-user">User (optional)</label><input type="text" id="frd-user" placeholder="username"></div>
+      <button class="btn" id="frd-run">Run analysis</button>
+      <button class="btn ghost" id="frd-hist" disabled>View histogram</button>
+      <button class="btn ghost" id="frd-gbif" disabled>Fetch GBIF data</button>
+    </div>
+    <p class="small muted">A ratio of 1 means the first iNat record of that taxon in Luxembourg was made since the start date.</p>
+    <div class="progress" id="frd-progress"><div id="frd-progress-bar">0%</div></div>
+    <div class="ih-status" id="frd-status"></div>
+    <div class="small" id="frd-total"></div>
+    <div class="chart-box" id="frd-chartbox" style="display:none"><canvas id="frd-chart"></canvas></div>
+    <div class="ih-table-wrap" style="margin-top:10px">
+      <table class="ih-table" id="frd-table">
+        <thead><tr>
+          <th class="sortable" data-column="0">#</th><th class="sortable" data-column="1">Taxon</th><th class="sortable" data-column="2">Taxon ID</th>
+          <th class="sortable" data-column="3">iNat (since start)</th><th class="sortable" data-column="4">iNat total</th>
+          <th class="sortable" data-column="5">Ratio</th><th class="sortable" data-column="6">GBIF LU</th><th>Photo</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= Record Detective ================= -->
+  <section class="tab-panel" id="tab-rd">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="rd-taxon">Taxon (optional filter)</label>
+        <input type="text" id="rd-taxon" placeholder="Enter taxon name (min 3 characters)" autocomplete="off">
+        <div class="ac" id="rd-ac"></div>
+      </div>
+    </div>
+    <div class="sel-info" id="rd-sel" style="display:none">
+      Selected taxon: <strong id="rd-sel-name"></strong> · rank <span id="rd-sel-rank"></span> · id <span id="rd-sel-id"></span>
+      <button class="btn ghost small" id="rd-clear">Clear</button>
+    </div>
+    <div class="controls">
+      <div class="field"><label for="rd-quality">Identification completedness</label>
+        <select id="rd-quality"><option value="verifiable=true">Verifiable</option><option value="quality_grade=research">Research grade</option></select></div>
+      <div class="field"><label for="rd-rank">Taxonomic rank</label>
+        <select id="rd-rank"><option value="genus">Genus</option><option value="species">Species</option></select></div>
+      <div class="field"><label for="rd-d1">Start date</label><input type="date" id="rd-d1"></div>
+      <button class="btn" id="rd-run">Run analysis</button>
+      <button class="btn ghost" id="rd-gbif" disabled>Fetch GBIF data</button>
+    </div>
+    <p class="small muted">Compares iNaturalist records since the start date with all-time iNat and GBIF occurrence counts for Luxembourg. Shareable URL parameters are kept in the address bar.</p>
+    <div class="progress" id="rd-progress"><div id="rd-progress-bar">0%</div></div>
+    <div class="ih-status" id="rd-status"></div>
+    <div class="small" id="rd-total"></div>
+    <div class="ih-table-wrap" style="margin-top:10px">
+      <table class="ih-table" id="rd-table">
+        <thead><tr>
+          <th class="sortable" data-column="0">Taxon (iNat)</th><th class="sortable" data-column="1"># since start (iNat)</th>
+          <th class="sortable" data-column="2"># total (iNat)</th><th class="sortable" data-column="3">Recency ratio</th>
+          <th class="sortable" data-column="4"># total (GBIF)</th><th>Taxon (GBIF)</th><th>Photo</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var INat = window.INat;
+  INat.initTabs();
+  var LUX = INat.LUX.grandDuchyId; // 120582
+
+  /* ================= shared core ================= */
+
+  async function fetchSpeciesList(params) {
+    return INat.fetchAllPages('observations/species_counts', Object.assign({ place_id: LUX, per_page: 200 }, params), { perPage: 200 });
+  }
+
+  async function fetchTotalsMap(taxonIds) {
+    var map = new Map();
+    var batchSize = 50;
+    for (var i = 0; i < taxonIds.length; i += batchSize) {
+      var batch = taxonIds.slice(i, i + batchSize);
+      var d = await INat.speciesCounts({ taxon_id: batch.join(','), place_id: LUX, fields: 'taxon.id,taxon.name,count', per_page: batch.length });
+      (d.results || []).forEach(function (r) { map.set(r.taxon.id, r.count); });
+      await INat.delay(1000);
+    }
+    return map;
+  }
+
+  async function gbifMatch(name, iNatRank) {
+    try {
+      var clean = String(name).replace(/<\/?[^>]+(>|$)/g, '').trim();
+      var res = await fetch('https://api.gbif.org/v1/species/match?name=' + encodeURIComponent(clean) + '&verbose=true');
+      if (!res.ok) return null;
+      var data = await res.json();
+      function build(m) {
+        return { usageKey: m.acceptedUsageKey || m.usageKey, acceptedName: m.accepted || m.scientificName || m.canonicalName, matchType: m.matchType, matchRank: m.rank || '' };
+      }
+      if (data.matchType && data.matchType !== 'NONE' && data.usageKey) return build(data);
+      if (data.alternatives && data.alternatives.length) {
+        var alt = null;
+        if (iNatRank) alt = data.alternatives.find(function (a) { return a.matchType !== 'NONE' && a.usageKey && a.rank && a.rank.toLowerCase() === String(iNatRank).toLowerCase(); });
+        if (!alt) alt = data.alternatives.find(function (a) { return a.matchType !== 'NONE' && a.usageKey; });
+        if (alt) return build(alt);
+      }
+      return null;
+    } catch (e) { return null; }
+  }
+
+  async function gbifOccurrenceCounts(keys, progressBar) {
+    var counts = new Map();
+    var batchSize = 50;
+    for (var i = 0; i < keys.length; i += batchSize) {
+      var batch = keys.slice(i, i + batchSize);
+      var url = 'https://api.gbif.org/v1/occurrence/search?country=LU&limit=0&facet=speciesKey&facetLimit=100000';
+      batch.forEach(function (k) { url += '&taxon_key=' + k; });
+      try {
+        var res = await fetch(url);
+        var data = await res.json();
+        if (data.facets && data.facets[0] && data.facets[0].counts) {
+          data.facets[0].counts.forEach(function (f) { counts.set(parseInt(f.name, 10), f.count); });
+        }
+      } catch (e) { console.warn('GBIF batch failed', e); }
+      if (progressBar) {
+        var p = Math.min(90, Math.round(((i + batchSize) / keys.length) * 30) + 60);
+        progressBar.style.width = p + '%';
+        progressBar.textContent = 'Querying GBIF (' + Math.min(i + batchSize, keys.length) + '/' + keys.length + ')';
+      }
+      if (i + batchSize < keys.length) await INat.delay(1000);
+    }
+    return counts;
+  }
+
+  function setProgress(container, bar, pct, text) {
+    container.style.display = 'block';
+    bar.style.width = pct + '%';
+    bar.textContent = text;
+  }
+
+  function taxonPicker(prefix, onSelect) {
+    var input = document.getElementById(prefix + '-taxon');
+    var ac = document.getElementById(prefix + '-ac');
+    var t;
+    input.addEventListener('input', function () {
+      clearTimeout(t);
+      var q = input.value.trim();
+      if (q.length < 3) { ac.innerHTML = ''; ac.style.display = 'none'; return; }
+      t = setTimeout(async function () {
+        try {
+          var data = await INat.autocompleteTaxa(q, 10);
+          ac.innerHTML = '';
+          (data.results || []).forEach(function (r) {
+            var item = INat.el('<div class="ac-item"><span><i>' + INat.esc(r.name) + '</i> <small>(rank: ' + INat.esc(r.rank) + ', id ' + r.id + ')</small></span></div>');
+            item.addEventListener('click', function () {
+              input.value = r.name;
+              ac.innerHTML = ''; ac.style.display = 'none';
+              onSelect(r);
+            });
+            ac.appendChild(item);
+          });
+          ac.style.display = (data.results || []).length ? 'block' : 'none';
+        } catch (e) { ac.style.display = 'none'; }
+      }, 300);
+    });
+  }
+
+  /* ================================================================
+     TAB 1 — First Record Detector
+     ================================================================ */
+  (function () {
+    var sel = null; // {id, name, rank}
+    var statusEl = document.getElementById('frd-status');
+    var chart = null;
+    var gbifBusy = false;
+
+    taxonPicker('frd', function (r) {
+      sel = r;
+      document.getElementById('frd-sel').style.display = 'block';
+      document.getElementById('frd-sel-name').textContent = r.name;
+      document.getElementById('frd-sel-rank').textContent = r.rank;
+      document.getElementById('frd-sel-id').textContent = r.id;
+      document.getElementById('frd-hist').disabled = false;
+      document.getElementById('frd-gbif').disabled = false;
+    });
+    document.getElementById('frd-clear').addEventListener('click', function () {
+      sel = null;
+      document.getElementById('frd-sel').style.display = 'none';
+      document.getElementById('frd-taxon').value = '';
+      document.getElementById('frd-hist').disabled = true;
+      document.getElementById('frd-gbif').disabled = true;
+    });
+
+    function obsUrl(taxonId, f) {
+      var p = 'taxon_id=' + taxonId + '&place_id=' + LUX;
+      if (f.quality === 'verifiable=true') p += '&verifiable=true'; else p += '&quality_grade=research';
+      if (f.d1) p += '&d1=' + f.d1;
+      if (f.d2) p += '&d2=' + f.d2;
+      if (f.user) p += '&user_login=' + encodeURIComponent(f.user);
+      return 'https://inaturalist.lu/observations?' + p;
+    }
+
+    document.getElementById('frd-run').addEventListener('click', async function () {
+      var f = {
+        quality: document.getElementById('frd-quality').value,
+        rank: document.getElementById('frd-rank').value,
+        d1: document.getElementById('frd-d1').value,
+        d2: document.getElementById('frd-d2').value,
+        user: document.getElementById('frd-user').value.trim()
+      };
+      var params = {
+        fields: 'taxon.id,taxon.name,taxon.default_photo.square_url,count',
+        hrank: f.rank
+      };
+      if (f.quality === 'verifiable=true') params.verifiable = 'true'; else params.quality_grade = 'research';
+      if (sel) params.taxon_id = sel.id;
+      if (f.user) params.user_login = f.user;
+      if (f.d1) params.d1 = f.d1;
+      if (f.d2) params.d2 = f.d2;
+
+      INat.showSpinner('Running analysis…');
+      document.querySelector('#frd-table tbody').innerHTML = '';
+      document.getElementById('frd-total').textContent = '';
+      document.getElementById('frd-chartbox').style.display = 'none';
+      INat.setStatus(statusEl, 'Loading…');
+      try {
+        var all = await fetchSpeciesList(params);
+        document.getElementById('frd-total').textContent = 'Total results: ' + INat.fmt(all.length);
+        var tbody = document.querySelector('#frd-table tbody');
+        all.forEach(function (item, i) {
+          var t = item.taxon;
+          var photo = t.default_photo ? t.default_photo.square_url : '';
+          var tr = INat.el('<tr><td>' + (i + 1) + '</td><td class="italic">' + INat.esc(t.name) + '</td>' +
+            '<td><a href="https://www.inaturalist.org/taxa/' + t.id + '" target="_blank" rel="noopener">' + t.id + '</a></td>' +
+            '<td class="num"><a href="' + obsUrl(t.id, f) + '" target="_blank" rel="noopener">' + item.count + '</a></td>' +
+            '<td class="num total"></td><td class="num ratio"></td>' +
+            '<td class="gbif gbif-loading">Loading…</td>' +
+            '<td>' + (photo ? '<img class="thumb" src="' + photo + '" alt="" onerror="this.style.display=\'none\'">' : '') + '</td></tr>');
+          tr.dataset.taxonId = t.id;
+          tr.dataset.taxonName = t.name;
+          tbody.appendChild(tr);
+        });
+        INat.makeSortable(document.getElementById('frd-table'), new Set([0, 2, 3, 4, 5, 6]));
+        INat.setStatus(statusEl, 'Loaded ' + all.length + ' taxa. Fetching all-time totals…');
+        var totals = await fetchTotalsMap(all.map(function (i) { return i.taxon.id; }));
+        tbody.querySelectorAll('tr').forEach(function (row) {
+          var id = parseInt(row.dataset.taxonId, 10);
+          var total = totals.get(id);
+          if (total == null) return;
+          var count = parseInt(row.cells[3].textContent, 10) || 0;
+          row.querySelector('.total').textContent = INat.fmt(total);
+          row.querySelector('.ratio').textContent = total > 0 ? (count / total).toFixed(4) : '0';
+        });
+        INat.setStatus(statusEl, 'Done.', 'ok');
+        document.getElementById('frd-gbif').disabled = false;
+        fetchGbif(); // auto-fetch, as in the original tool
+      } catch (e) {
+        console.error(e);
+        INat.setStatus(statusEl, 'Failed: ' + e.message, 'err');
+      } finally {
+        INat.hideSpinner();
+      }
+    });
+
+    async function fetchGbif() {
+      if (gbifBusy) return;
+      var rows = Array.from(document.querySelectorAll('#frd-table tbody tr'));
+      if (!rows.length) return;
+      gbifBusy = true;
+      var btn = document.getElementById('frd-gbif');
+      btn.disabled = true; btn.textContent = 'Fetching GBIF…';
+      var container = document.getElementById('frd-progress'), bar = document.getElementById('frd-progress-bar');
+      setProgress(container, bar, 10, 'Getting GBIF keys…');
+      var keyMap = new Map();
+      var batchSize = 20;
+      for (var i = 0; i < rows.length; i += batchSize) {
+        var batch = rows.slice(i, i + batchSize);
+        await Promise.all(batch.map(async function (row) {
+          var info = await gbifMatch(row.dataset.taxonName, '');
+          if (info && info.usageKey) keyMap.set(parseInt(row.dataset.taxonId, 10), info.usageKey);
+        }));
+        setProgress(container, bar, Math.min(60, 30 + Math.round(((i + batchSize) / rows.length) * 30)), 'GBIF keys ' + Math.min(i + batchSize, rows.length) + '/' + rows.length);
+        if (i + batchSize < rows.length) await INat.delay(500);
+      }
+      var counts = await gbifOccurrenceCounts(Array.from(keyMap.values()), bar);
+      rows.forEach(function (row) {
+        var cell = row.cells[6];
+        cell.classList.remove('gbif-loading');
+        var key = keyMap.get(parseInt(row.dataset.taxonId, 10));
+        var count = key ? (counts.get(key) || 0) : 0;
+        if (key && count > 0) cell.innerHTML = '<a href="https://www.gbif.org/occurrence/search?taxon_key=' + key + '&country=LU" target="_blank" rel="noopener">' + count.toLocaleString() + '</a>';
+        else if (key) cell.innerHTML = '<a href="https://www.gbif.org/species/' + key + '" target="_blank" rel="noopener">0</a>';
+        else cell.innerHTML = '<span title="No GBIF match">0</span>';
+      });
+      setProgress(container, bar, 100, 'Complete!');
+      btn.textContent = 'GBIF data fetched';
+      gbifBusy = false;
+      setTimeout(function () { container.style.display = 'none'; }, 3000);
+    }
+    document.getElementById('frd-gbif').addEventListener('click', fetchGbif);
+
+    document.getElementById('frd-hist').addEventListener('click', async function () {
+      if (!sel) return;
+      var box = document.getElementById('frd-chartbox');
+      box.style.display = 'block';
+      try {
+        var data = await INat.histogram({ d1: '2018-01-01', date_field: 'observed', interval: 'week', place_id: LUX, taxon_id: sel.id });
+        var weekData = data.results.week || {};
+        var years = {};
+        Object.entries(weekData).forEach(function (e) {
+          var d = new Date(e[0]);
+          var y = d.getFullYear(), w = INat.getWeekNumber(d);
+          if (!years[y]) years[y] = {};
+          years[y][w] = (years[y][w] || 0) + e[1];
+        });
+        var allWeeks = Array.from({ length: 53 }, function (_, i) { return i + 1; });
+        var hues = [0, 30, 60, 120, 180, 240, 300];
+        var datasets = Object.keys(years).sort(function (a, b) { return b - a; }).map(function (year, i) {
+          return { label: year, data: allWeeks.map(function (w) { return years[year][w] || 0; }), borderColor: 'hsl(' + hues[i % hues.length] + ',' + (70 + i * 2) + '%,' + Math.max(30, 55 - i * 3) + '%)', fill: false };
+        });
+        if (chart) chart.destroy();
+        chart = new Chart(document.getElementById('frd-chart'), {
+          type: 'line',
+          data: { labels: allWeeks.map(function (w) { return 'W' + w; }), datasets: datasets },
+          options: {
+            responsive: true,
+            plugins: { title: { display: true, text: 'Weekly observations for ' + sel.name }, tooltip: { mode: 'index', intersect: false } },
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
+            scales: { x: { title: { display: true, text: 'Week of year' } }, y: { title: { display: true, text: 'Observations' }, beginAtZero: true } }
+          }
+        });
+      } catch (e) {
+        INat.setStatus(statusEl, 'Histogram failed: ' + e.message, 'err');
+      }
+    });
+  })();
+
+  /* ================================================================
+     TAB 2 — Record Detective
+     ================================================================ */
+  (function () {
+    var sel = null;
+    var rankMap = new Map();
+    var statusEl = document.getElementById('rd-status');
+    var gbifBusy = false;
+
+    function syncToURL() {
+      var p = new URLSearchParams();
+      var q = document.getElementById('rd-quality').value;
+      var r = document.getElementById('rd-rank').value;
+      var d = document.getElementById('rd-d1').value;
+      if (q) p.set('quality', q);
+      if (r) p.set('rank', r);
+      if (d) p.set('d1', d);
+      if (sel) { p.set('taxon_id', sel.id); p.set('taxon_name', sel.name); }
+      history.replaceState(null, '', '?' + p.toString());
+    }
+
+    async function loadFromURL() {
+      var p = new URLSearchParams(location.search);
+      var q = p.get('quality'), r = p.get('rank'), d = p.get('d1'), id = p.get('taxon_id'), name = p.get('taxon_name');
+      if (q) document.getElementById('rd-quality').value = q;
+      if (r) document.getElementById('rd-rank').value = r;
+      if (d) document.getElementById('rd-d1').value = d;
+      if (id && name) {
+        try {
+          var data = await INat.v2('taxa/' + id);
+          selectTaxon(parseInt(id, 10), name, (data.results[0] && data.results[0].rank) || '');
+        } catch (e) { selectTaxon(parseInt(id, 10), name, ''); }
+      }
+    }
+
+    function selectTaxon(id, name, rank) {
+      sel = { id: id, name: name, rank: rank };
+      document.getElementById('rd-sel').style.display = 'block';
+      document.getElementById('rd-sel-name').textContent = name;
+      document.getElementById('rd-sel-rank').textContent = rank;
+      document.getElementById('rd-sel-id').textContent = id;
+      document.getElementById('rd-gbif').disabled = false;
+      syncToURL();
+    }
+
+    taxonPicker('rd', selectTaxon);
+    document.getElementById('rd-clear').addEventListener('click', function () {
+      sel = null;
+      document.getElementById('rd-sel').style.display = 'none';
+      document.getElementById('rd-taxon').value = '';
+      document.getElementById('rd-gbif').disabled = true;
+      syncToURL();
+    });
+    ['rd-quality', 'rd-rank', 'rd-d1'].forEach(function (id) {
+      document.getElementById(id).addEventListener('change', syncToURL);
+    });
+
+    function obsUrl(taxonId, f, d2) {
+      var p = 'taxon_id=' + taxonId + '&place_id=' + LUX;
+      if (f.quality === 'verifiable=true') p += '&verifiable=true'; else p += '&quality_grade=research';
+      if (f.d1) p += '&d1=' + f.d1;
+      p += '&d2=' + d2;
+      return 'https://inaturalist.lu/observations?' + p;
+    }
+
+    document.getElementById('rd-run').addEventListener('click', async function () {
+      var f = {
+        quality: document.getElementById('rd-quality').value,
+        rank: document.getElementById('rd-rank').value,
+        d1: document.getElementById('rd-d1').value
+      };
+      var d2 = INat.todayStr();
+      var params = {
+        fields: 'taxon.id,taxon.name,taxon.rank,taxon.default_photo.square_url,count',
+        hrank: f.rank, d2: d2
+      };
+      if (f.quality === 'verifiable=true') params.verifiable = 'true'; else params.quality_grade = 'research';
+      if (sel) params.taxon_id = sel.id;
+      if (f.d1) params.d1 = f.d1;
+
+      INat.showSpinner('Running analysis…');
+      document.querySelector('#rd-table tbody').innerHTML = '';
+      document.getElementById('rd-total').textContent = '';
+      rankMap.clear();
+      INat.setStatus(statusEl, 'Loading…');
+      try {
+        var all = await fetchSpeciesList(params);
+        document.getElementById('rd-total').textContent = 'Total results: ' + INat.fmt(all.length);
+        var tbody = document.querySelector('#rd-table tbody');
+        all.forEach(function (item) {
+          var t = item.taxon;
+          rankMap.set(String(t.id), t.rank || '');
+          var photo = t.default_photo ? t.default_photo.square_url : '';
+          var tr = INat.el('<tr>' +
+            '<td><a href="https://www.inaturalist.org/taxa/' + t.id + '" target="_blank" rel="noopener" class="italic">' + INat.esc(t.name) + '</a>' +
+            (t.rank ? ' <span class="small muted">(' + INat.esc(t.rank) + ')</span>' : '') + '</td>' +
+            '<td class="num since">' + item.count + '</td><td class="num total"></td><td class="num ratio"></td>' +
+            '<td class="gbif-count gbif-loading">Loading…</td><td class="gbif-name gbif-loading">Loading…</td>' +
+            '<td>' + (photo ? '<img class="thumb" src="' + photo + '" alt="" onerror="this.style.display=\'none\'">' : '') + '</td></tr>');
+          tr.dataset.taxonId = t.id;
+          tr.dataset.taxonName = t.name;
+          tbody.appendChild(tr);
+        });
+        INat.makeSortable(document.getElementById('rd-table'), new Set([1, 2, 3, 4]));
+        INat.setStatus(statusEl, 'Loaded ' + all.length + ' taxa. Fetching all-time totals…');
+        var totals = await fetchTotalsMap(all.map(function (i) { return i.taxon.id; }));
+        tbody.querySelectorAll('tr').forEach(function (row) {
+          var id = parseInt(row.dataset.taxonId, 10);
+          var total = totals.get(id);
+          if (total == null) return;
+          var count = parseInt(row.querySelector('.since').textContent, 10) || 0;
+          row.querySelector('.total').textContent = INat.fmt(total);
+          row.querySelector('.ratio').textContent = total > 0 ? (count / total).toFixed(4) : '0';
+          row.querySelector('.since').innerHTML = '<a href="' + obsUrl(id, f, d2) + '" target="_blank" rel="noopener">' + count + '</a>';
+        });
+        INat.setStatus(statusEl, 'Done.', 'ok');
+        document.getElementById('rd-gbif').disabled = false;
+        fetchGbif();
+      } catch (e) {
+        console.error(e);
+        INat.setStatus(statusEl, 'Failed: ' + e.message, 'err');
+      } finally {
+        INat.hideSpinner();
+      }
+    });
+
+    async function fetchGbif() {
+      if (gbifBusy) return;
+      var rows = Array.from(document.querySelectorAll('#rd-table tbody tr'));
+      if (!rows.length) return;
+      gbifBusy = true;
+      var btn = document.getElementById('rd-gbif');
+      btn.disabled = true; btn.textContent = 'Fetching GBIF…';
+      var container = document.getElementById('rd-progress'), bar = document.getElementById('rd-progress-bar');
+      setProgress(container, bar, 10, 'Getting GBIF keys…');
+      var infoMap = new Map();
+      var batchSize = 20;
+      for (var i = 0; i < rows.length; i += batchSize) {
+        var batch = rows.slice(i, i + batchSize);
+        await Promise.all(batch.map(async function (row) {
+          var info = await gbifMatch(row.dataset.taxonName, rankMap.get(row.dataset.taxonId) || '');
+          if (info && info.usageKey) infoMap.set(parseInt(row.dataset.taxonId, 10), Object.assign({ iNatRank: rankMap.get(row.dataset.taxonId) || '' }, info));
+        }));
+        setProgress(container, bar, Math.min(60, 30 + Math.round(((i + batchSize) / rows.length) * 30)), 'GBIF keys ' + Math.min(i + batchSize, rows.length) + '/' + rows.length);
+        if (i + batchSize < rows.length) await INat.delay(500);
+      }
+      var keys = Array.from(infoMap.values()).map(function (i) { return i.usageKey; });
+      var counts = keys.length ? await gbifOccurrenceCounts(keys, bar) : new Map();
+      rows.forEach(function (row) {
+        var id = parseInt(row.dataset.taxonId, 10);
+        var info = infoMap.get(id);
+        var countCell = row.cells[4], nameCell = row.cells[5];
+        countCell.classList.remove('gbif-loading'); nameCell.classList.remove('gbif-loading');
+        var count = info ? (counts.get(info.usageKey) || 0) : 0;
+        if (info && count > 0) countCell.innerHTML = '<a href="https://www.gbif.org/occurrence/search?taxon_key=' + info.usageKey + '&country=LU" target="_blank" rel="noopener">' + count.toLocaleString() + '</a>';
+        else countCell.textContent = '0';
+        if (info) {
+          var mismatch = info.iNatRank && info.matchRank && info.iNatRank.toLowerCase() !== info.matchRank.toLowerCase()
+            ? ' <span class="rank-mismatch" title="iNat rank ' + INat.esc(info.iNatRank) + ' vs GBIF ' + INat.esc(info.matchRank) + '">rank mismatch</span>' : '';
+          nameCell.innerHTML = '<a href="https://www.gbif.org/species/' + info.usageKey + '" target="_blank" rel="noopener">' + INat.esc(info.acceptedName || row.dataset.taxonName) + '</a>' + mismatch;
+        } else {
+          nameCell.innerHTML = '<span class="muted" title="No matching GBIF taxon">' + INat.esc(row.dataset.taxonName) + ' (no match)</span>';
+        }
+      });
+      setProgress(container, bar, 100, 'Complete!');
+      btn.textContent = 'GBIF data fetched';
+      gbifBusy = false;
+      setTimeout(function () { container.style.display = 'none'; }, 3000);
+    }
+    document.getElementById('rd-gbif').addEventListener('click', fetchGbif);
+
+    loadFromURL();
+  })();
+})();
+</script>
+</body>
+</html>

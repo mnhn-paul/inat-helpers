@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Luxembourg — iNaturalist tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tools.css">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script src="../assets/nav.js"></script>
+<script src="../assets/inat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+<style>
+  .chart-box canvas{max-height:420px}
+  .suggestion{padding:8px 10px;border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .suggestion .info{display:flex;flex-direction:column}
+  .legend-inline{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="ih-wrap">
+  <h1>Luxembourg</h1>
+  <p class="ih-sub">Luxembourg-wide iNaturalist statistics and lists: yearly evolution, per-species histograms, new species, and the most active observers.</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="yearly">Yearly evolution</button>
+    <button class="tab-btn" data-tab="sphist">Species yearly histogram</button>
+    <button class="tab-btn" data-tab="newspecies">Species in Luxembourg</button>
+    <button class="tab-btn" data-tab="topusers">Top users in Luxembourg</button>
+    <button class="tab-btn" data-tab="lastweek">Active last 7 days</button>
+  </div>
+
+  <!-- ================= Yearly evolution ================= -->
+  <section class="tab-panel active" id="tab-yearly">
+    <div class="controls">
+      <div class="field">
+        <label for="ye-years">Years</label>
+        <select id="ye-years" multiple size="8"></select>
+      </div>
+      <div class="field">
+        <label for="ye-range">Date range</label>
+        <select id="ye-range">
+          <option value="custom">Custom range</option>
+          <option value="fullYear">Full year</option>
+        </select>
+      </div>
+      <div class="field" id="ye-custom">
+        <label for="ye-d1">Start</label><input type="date" id="ye-d1">
+        <label for="ye-d2">End</label><input type="date" id="ye-d2">
+      </div>
+      <div class="field"><label>&nbsp;</label><label class="small"><input type="checkbox" id="ye-labels" checked> Data labels</label></div>
+      <button class="btn" id="ye-update">Update charts</button>
+    </div>
+    <div class="chart-box"><h3 id="ye-bar-title"></h3><canvas id="ye-bar"></canvas><div class="ih-status" id="ye-bar-load">Loading…</div></div>
+    <div class="chart-box"><h3 id="ye-line-title"></h3><canvas id="ye-line"></canvas><div class="ih-status" id="ye-line-load">Loading…</div></div>
+  </section>
+
+  <!-- ================= Species yearly histogram ================= -->
+  <section class="tab-panel" id="tab-sphist">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="sh-taxon">Taxon</label>
+        <input type="text" id="sh-taxon" placeholder="Enter a taxon name…" autocomplete="off">
+        <div class="ac" id="sh-ac"></div>
+      </div>
+    </div>
+    <div id="sh-suggestions"></div>
+    <div id="sh-chartbox" class="chart-box" style="display:none"><canvas id="sh-chart"></canvas></div>
+  </section>
+
+  <!-- ================= Species in Luxembourg ================= -->
+  <section class="tab-panel" id="tab-newspecies">
+    <div class="controls">
+      <div class="field">
+        <label for="ns-quality">Quality</label>
+        <select id="ns-quality">
+          <option value="verifiable=true">Verifiable</option>
+          <option value="quality_grade=research">Research grade</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="ns-rank">Rank</label>
+        <select id="ns-rank"><option value="genus">Genus</option><option value="species">Species</option></select>
+      </div>
+      <div class="field"><label for="ns-d1">Start date</label><input type="date" id="ns-d1"></div>
+      <div class="field"><label for="ns-d2">End date</label><input type="date" id="ns-d2"></div>
+      <div class="field grow"><label for="ns-user">User (optional)</label><input type="text" id="ns-user" placeholder="username"></div>
+      <button class="btn" id="ns-run">Run query</button>
+    </div>
+    <fieldset class="controls" style="max-width:none">
+      <legend class="small muted">Iconic taxa filter</legend>
+      <span id="ns-taxa" class="legend-inline"></span>
+    </fieldset>
+    <div class="ih-status" id="ns-status"></div>
+    <div id="ns-total" class="small"></div>
+    <div class="ih-table-wrap" style="margin-top:10px">
+      <table class="ih-table" id="ns-table">
+        <thead><tr>
+          <th class="sortable" data-column="0">Taxon</th><th class="sortable" data-column="1">Taxon ID</th><th class="sortable" data-column="2">Iconic taxon</th>
+          <th class="sortable" data-column="3">Count</th><th class="sortable" data-column="4">Total</th><th class="sortable" data-column="5">Ratio</th><th>Photo</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <details style="margin-top:12px"><summary class="small muted">API calls</summary><pre class="api-log" id="ns-log"></pre></details>
+  </section>
+
+  <!-- ================= Top users in Luxembourg ================= -->
+  <section class="tab-panel" id="tab-topusers">
+    <div class="controls">
+      <div class="field"><label for="tu-place">Place</label>
+        <select id="tu-place">
+          <option value="8147">Luxembourg (country, id 8147)</option>
+          <option value="120582">Grand-Duché de Luxembourg (id 120582)</option>
+        </select>
+      </div>
+      <button class="btn" id="tu-load">Load top observers</button>
+      <button class="btn ghost" id="tu-copy">Copy table</button>
+    </div>
+    <div class="ih-status" id="tu-status"></div>
+    <div class="ih-table-wrap">
+      <table class="ih-table" id="tu-table">
+        <thead><tr><th>User ID</th><th>Name</th><th>Login</th><th>ORCID</th><th class="num">Observations</th><th class="num">Species</th><th>Site</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= Active last 7 days ================= -->
+  <section class="tab-panel" id="tab-lastweek">
+    <div class="controls">
+      <div class="field"><label for="lw-days">Days back</label><input type="number" id="lw-days" value="7" min="1" max="90"></div>
+      <button class="btn" id="lw-load">Load observers</button>
+    </div>
+    <div class="ih-status" id="lw-status"></div>
+    <div class="ih-table-wrap">
+      <table class="ih-table" id="lw-table">
+        <thead><tr>
+          <th class="sortable" data-column="0">User</th><th class="sortable" data-column="1">Name</th>
+          <th class="sortable" data-column="2">Obs (period)</th><th class="sortable" data-column="3">Species (period)</th>
+          <th class="sortable" data-column="4">Total obs</th><th class="sortable" data-column="5">Obs in Lux</th>
+          <th class="sortable" data-column="6">Outside Lux</th><th class="sortable" data-column="7">Ratio</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var INat = window.INat;
+  INat.initTabs();
+  var hooks = window.INatTabHooks = window.INatTabHooks || {};
+  var LUX = INat.LUX.grandDuchyId; // 120582
+
+  /* ================================================================
+     TAB 1 — Yearly evolution of observations in Luxembourg
+     ================================================================ */
+  (function () {
+    var today = new Date();
+    var currentYear = today.getFullYear();
+    var yearSel = document.getElementById('ye-years');
+    for (var y = currentYear + 1; y >= 2018; y--) {
+      var o = document.createElement('option');
+      o.value = y; o.textContent = y;
+      if (y >= currentYear - 3 && y <= currentYear + 1) o.selected = true;
+      yearSel.appendChild(o);
+    }
+    document.getElementById('ye-d1').value = currentYear + '-01-01';
+    document.getElementById('ye-d2').value = today.toISOString().split('T')[0];
+
+    var barChart, lineChart;
+
+    document.getElementById('ye-range').addEventListener('change', function () {
+      document.getElementById('ye-custom').style.display = this.value === 'custom' ? 'flex' : 'none';
+    });
+    document.getElementById('ye-update').addEventListener('click', update);
+
+    function selectedYears() {
+      return Array.from(yearSel.selectedOptions).map(function (o) { return parseInt(o.value, 10); }).sort(function (a, b) { return b - a; });
+    }
+
+    async function update() {
+      var years = selectedYears();
+      if (!years.length) return;
+      var isFull = document.getElementById('ye-range').value === 'fullYear';
+      var d1 = isFull ? years[0] + '-01-01' : document.getElementById('ye-d1').value;
+      var d2 = isFull ? years[0] + '-12-31' : document.getElementById('ye-d2').value;
+      var rangeStr = isFull ? 'Full year ' + years[0] : d1 + ' → ' + d2;
+      document.getElementById('ye-bar-title').textContent = rangeStr + ' — total observations per year';
+      document.getElementById('ye-line-title').textContent = 'Cumulative weekly timeline — ' + rangeStr;
+      document.getElementById('ye-bar-load').style.display = 'block';
+      document.getElementById('ye-line-load').style.display = 'block';
+
+      var counts = await Promise.all(years.map(function (year) {
+        var yd1 = isFull ? year + '-01-01' : d1.replace(/^\d{4}/, year);
+        var yd2 = isFull ? year + '-12-31' : d2.replace(/^\d{4}/, year);
+        return INat.observations({ place_id: LUX, d1: yd1, d2: yd2, per_page: 1 }).then(function (d) { return d.total_results || 0; });
+      }));
+
+      if (barChart) barChart.destroy();
+      barChart = new Chart(document.getElementById('ye-bar'), {
+        type: 'bar',
+        data: { labels: years, datasets: [{ label: 'Observations ' + d1 + ' → ' + d2, data: counts, backgroundColor: 'rgba(54,162,235,.55)', borderColor: 'rgba(75,192,192,1)', borderWidth: 1 }] },
+        options: {
+          responsive: true,
+          plugins: {
+            datalabels: { display: document.getElementById('ye-labels').checked, color: 'var(--fg)', anchor: 'end', align: 'top', formatter: function (v) { return v.toLocaleString(); } },
+            zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy' } }
+          },
+          scales: { y: { beginAtZero: true } }
+        },
+        plugins: [ChartDataLabels]
+      });
+      document.getElementById('ye-bar-load').style.display = 'none';
+
+      var datasets = [], chartLabels = [];
+      for (var i = 0; i < years.length; i++) {
+        var year = years[i];
+        var yd1 = isFull ? year + '-01-01' : d1.replace(/^\d{4}/, year);
+        var yd2 = isFull ? year + '-12-31' : d2.replace(/^\d{4}/, year);
+        var data = await INat.histogram({ place_id: LUX, d1: yd1, d2: yd2, interval: 'week', date_field: 'observed' });
+        var entries = Object.entries(data.results.week || {}).sort(function (a, b) { return new Date(a[0]) - new Date(b[0]); });
+        var labels = entries.map(function (e) { return e[0]; });
+        var cum = [];
+        entries.forEach(function (e, j) { cum.push((cum[j - 1] || 0) + e[1]); });
+        if (labels.length > chartLabels.length) chartLabels = labels;
+        var hue = (i * 47) % 360;
+        datasets.push({ label: String(year), data: cum, borderColor: 'hsl(' + hue + ',65%,45%)', backgroundColor: 'hsl(' + hue + ',65%,45%)', fill: false, tension: 0.3 });
+      }
+      if (lineChart) lineChart.destroy();
+      lineChart = new Chart(document.getElementById('ye-line'), {
+        type: 'line',
+        data: { labels: chartLabels, datasets: datasets },
+        options: {
+          responsive: true, interaction: { mode: 'index', intersect: false },
+          plugins: {
+            datalabels: { display: false },
+            zoom: { zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' }, pan: { enabled: true, mode: 'xy' } },
+            tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + c.raw.toLocaleString() + ' observations'; } } }
+          },
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: 'Cumulative observations' } },
+            x: { title: { display: true, text: 'Week start' }, ticks: { maxTicksLimit: 8, autoSkip: true } }
+          }
+        },
+        plugins: [ChartDataLabels]
+      });
+      document.getElementById('ye-line-load').style.display = 'none';
+    }
+
+    hooks.yearly = function () { update(); };
+    update();
+  })();
+
+  /* ================================================================
+     TAB 2 — Species yearly histogram (from species-yearly-histogram.html)
+     ================================================================ */
+  (function () {
+    var input = document.getElementById('sh-taxon');
+    var ac = document.getElementById('sh-ac');
+    var sugg = document.getElementById('sh-suggestions');
+    var chart = null;
+    var t;
+
+    input.addEventListener('input', function () {
+      clearTimeout(t);
+      var q = input.value.trim();
+      if (q.length < 3) { ac.innerHTML = ''; ac.style.display = 'none'; sugg.innerHTML = ''; return; }
+      t = setTimeout(async function () {
+        try {
+          var data = await INat.autocompleteTaxa(q, 8);
+          ac.innerHTML = '';
+          (data.results || []).forEach(function (r) {
+            var item = INat.el('<div class="ac-item"><span><i>' + INat.esc(r.name) + '</i> <small>(' + INat.esc(r.rank) + ', id ' + r.id + ')</small></span></div>');
+            item.addEventListener('click', function () {
+              input.value = r.name;
+              ac.innerHTML = ''; ac.style.display = 'none';
+              loadSuggestion(r);
+            });
+            ac.appendChild(item);
+          });
+          ac.style.display = (data.results || []).length ? 'block' : 'none';
+        } catch (e) { ac.style.display = 'none'; }
+      }, 300);
+    });
+
+    async function loadSuggestion(result) {
+      sugg.innerHTML = '';
+      var el = INat.el('<div class="suggestion"><div class="info"><span><i>' + INat.esc(result.name) + '</i> (rank: ' + INat.esc(result.rank) + ')</span>' +
+        '<span class="muted small">Observations: loading… · Species: loading…</span></div>' +
+        '<span class="row"><a href="https://inaturalist.lu/observations?place_id=' + LUX + '&taxon_id=' + result.id + '" target="_blank" rel="noopener">observations</a>' +
+        '<button class="btn small" data-sh-hist="' + result.id + '">weekly histogram</button></span></div>');
+      sugg.appendChild(el);
+      INat.observations({ taxon_id: result.id, place_id: LUX, per_page: 0 }).then(function (d) {
+        el.querySelector('.muted').textContent = 'Observations: ' + INat.fmt(d.total_results) + ' · Species: loading…';
+      }).catch(function () {});
+      INat.speciesCounts({ taxon_id: result.id, place_id: LUX, per_page: 1 }).then(function (d) {
+        el.querySelector('.muted').textContent = 'Observations: … · Species: ' + INat.fmt(d.total_results);
+        INat.observations({ taxon_id: result.id, place_id: LUX, per_page: 0 }).then(function (o) {
+          el.querySelector('.muted').textContent = 'Observations: ' + INat.fmt(o.total_results) + ' · Species: ' + INat.fmt(d.total_results);
+        });
+      }).catch(function () {});
+      el.querySelector('[data-sh-hist]').addEventListener('click', function () { renderHistogram(result); });
+    }
+
+    async function renderHistogram(result) {
+      var box = document.getElementById('sh-chartbox');
+      box.style.display = 'block';
+      var data = await INat.histogram({ d1: '2018-01-01', date_field: 'observed', interval: 'week', place_id: LUX, taxon_id: result.id });
+      var weekData = data.results.week || {};
+      var years = {};
+      Object.entries(weekData).forEach(function (e) {
+        var d = new Date(e[0]);
+        var y = d.getFullYear(), w = INat.getWeekNumber(d);
+        if (!years[y]) years[y] = {};
+        years[y][w] = (years[y][w] || 0) + e[1];
+      });
+      var allWeeks = Array.from({ length: 53 }, function (_, i) { return i + 1; });
+      var datasets = Object.keys(years).sort(function (a, b) { return b - a; }).map(function (year, i) {
+        return { label: year, data: allWeeks.map(function (w) { return years[year][w] || 0; }), borderColor: 'hsl(' + ((i * 60) % 360) + ',70%,50%)', fill: false };
+      });
+      if (chart) chart.destroy();
+      chart = new Chart(document.getElementById('sh-chart'), {
+        type: 'line',
+        data: { labels: allWeeks.map(function (w) { return 'W' + w; }), datasets: datasets },
+        options: {
+          responsive: true,
+          plugins: { title: { display: true, text: 'Weekly observations by year — ' + result.name }, tooltip: { mode: 'index', intersect: false } },
+          interaction: { mode: 'nearest', axis: 'x', intersect: false },
+          scales: { x: { title: { display: true, text: 'Week of year' } }, y: { title: { display: true, text: 'Observations' }, beginAtZero: true } }
+        }
+      });
+    }
+  })();
+
+  /* ================================================================
+     TAB 3 — Species in Luxembourg (from iNat-new-species.html)
+     ================================================================ */
+  (function () {
+    var statusEl = document.getElementById('ns-status');
+    var logEl = document.getElementById('ns-log');
+
+    var taxaBox = document.getElementById('ns-taxa');
+    INat.ICONIC_TAXA.forEach(function (t) {
+      var l = INat.el('<label><input type="checkbox" value="' + t + '"> ' + t + '</label>');
+      taxaBox.appendChild(l);
+    });
+
+    function log(url) { logEl.textContent += url + '\n'; }
+
+    document.getElementById('ns-run').addEventListener('click', async function () {
+      var quality = document.getElementById('ns-quality').value;
+      var rank = document.getElementById('ns-rank').value;
+      var d1 = document.getElementById('ns-d1').value;
+      var d2 = document.getElementById('ns-d2').value;
+      var user = document.getElementById('ns-user').value.trim();
+      var iconic = Array.from(document.querySelectorAll('#ns-taxa input:checked')).map(function (i) { return i.value; }).join(',');
+
+      var params = {
+        place_id: LUX, fields: 'taxon.id,taxon.name,taxon.iconic_taxon_name,taxon.default_photo.square_url,count',
+        hrank: rank, per_page: 200
+      };
+      if (quality === 'verifiable=true') params.verifiable = 'true'; else params.quality_grade = 'research';
+      if (user) params.user_login = user;
+      if (d1) params.d1 = d1;
+      if (d2) params.d2 = d2;
+      if (iconic) params.iconic_taxa = iconic;
+
+      INat.showSpinner('Fetching species counts…');
+      logEl.textContent = '';
+      document.querySelector('#ns-table tbody').innerHTML = '';
+      document.getElementById('ns-total').textContent = '';
+      INat.setStatus(statusEl, 'Loading…');
+      try {
+        var all = await INat.fetchAllPages('observations/species_counts', params, {
+          perPage: 200,
+          onPage: function (n, total) { INat.setStatus(statusEl, 'Loaded ' + n + ' of ' + INat.fmt(total) + '…'); }
+        });
+        log(INat.buildUrl('/v2/observations/species_counts', params) + ' (paginated)');
+        document.getElementById('ns-total').textContent = 'Total results: ' + INat.fmt(all.length);
+        populate(all, { quality: quality, d1: d1, d2: d2, user: user });
+        INat.setStatus(statusEl, 'Loaded ' + all.length + ' taxa. Fetching all-time totals…');
+        await fillTotals(all, { quality: quality, d1: d1, d2: d2, user: user });
+        INat.setStatus(statusEl, 'Done.', 'ok');
+      } catch (e) {
+        console.error(e);
+        INat.setStatus(statusEl, 'Failed: ' + e.message, 'err');
+      } finally {
+        INat.hideSpinner();
+      }
+    });
+
+    function obsUrl(taxonId, f) {
+      var p = 'taxon_id=' + taxonId + '&place_id=' + LUX;
+      if (f.quality === 'verifiable=true') p += '&verifiable=true'; else p += '&quality_grade=research';
+      if (f.d1) p += '&d1=' + f.d1;
+      if (f.d2) p += '&d2=' + f.d2;
+      if (f.user) p += '&user_login=' + encodeURIComponent(f.user);
+      return 'https://inaturalist.lu/observations?' + p;
+    }
+
+    function populate(data, f) {
+      var tbody = document.querySelector('#ns-table tbody');
+      tbody.innerHTML = '';
+      data.forEach(function (item) {
+        var t = item.taxon;
+        var photo = t.default_photo ? t.default_photo.square_url : '';
+        var tr = INat.el('<tr><td class="italic">' + INat.esc(t.name) + '</td>' +
+          '<td><a href="https://www.inaturalist.org/taxa/' + t.id + '" target="_blank" rel="noopener">' + t.id + '</a></td>' +
+          '<td>' + INat.esc(t.iconic_taxon_name || '') + '</td>' +
+          '<td class="num"><a href="' + obsUrl(t.id, f) + '" target="_blank" rel="noopener">' + item.count + '</a></td>' +
+          '<td class="num total"></td><td class="num ratio"></td>' +
+          '<td>' + (photo ? '<img class="thumb" src="' + photo + '" alt="">' : '') + '</td></tr>');
+        tr.dataset.taxonId = t.id;
+        tbody.appendChild(tr);
+      });
+      INat.makeSortable(document.getElementById('ns-table'), new Set([1, 3, 4, 5]));
+    }
+
+    async function fillTotals(data, f) {
+      var taxonIds = data.map(function (i) { return i.taxon.id; });
+      var totals = new Map();
+      var batchSize = 50;
+      for (var i = 0; i < taxonIds.length; i += batchSize) {
+        var batch = taxonIds.slice(i, i + batchSize);
+        var d = await INat.speciesCounts({ taxon_id: batch.join(','), place_id: LUX, fields: 'taxon.id,taxon.name,count', per_page: batch.length });
+        log(INat.buildUrl('/v2/observations/species_counts', { taxon_id: batch.join(','), place_id: LUX }));
+        (d.results || []).forEach(function (r) { totals.set(r.taxon.id, r.count); });
+        await INat.delay(1000);
+      }
+      document.querySelectorAll('#ns-table tbody tr').forEach(function (row) {
+        var id = parseInt(row.dataset.taxonId, 10);
+        var total = totals.get(id);
+        if (total == null) return;
+        var count = parseInt(row.cells[3].textContent, 10) || 0;
+        row.querySelector('.total').textContent = INat.fmt(total);
+        row.querySelector('.ratio').textContent = total > 0 ? ((count / total) * 100).toFixed(2) + '%' : '—';
+      });
+    }
+  })();
+
+  /* ================================================================
+     TAB 4 — Top users in Luxembourg (from top-users-lux.html)
+     ================================================================ */
+  (function () {
+    var statusEl = document.getElementById('tu-status');
+    async function load() {
+      var placeId = document.getElementById('tu-place').value;
+      INat.setStatus(statusEl, 'Loading…');
+      try {
+        var data = await INat.observers({
+          place_id: placeId, per_page: 100, order: 'desc', order_by: 'observation_count',
+          fields: 'observation_count,species_count,user.id,user.name,user.login,user.orcid,user.observations_count,user.site_id'
+        });
+        var tbody = document.querySelector('#tu-table tbody');
+        tbody.innerHTML = '';
+        (data.results || []).forEach(function (o) {
+          var u = o.user;
+          var site = u.site_id === 26 ? 'iNaturalistLU' : u.site_id === 1 ? 'iNaturalist' : (u.site_id || '');
+          tbody.appendChild(INat.el('<tr><td>' + u.id + '</td><td>' + INat.esc(u.name || '') + '</td>' +
+            '<td><a href="https://inaturalist.lu/users/' + INat.esc(u.login) + '" target="_blank" rel="noopener">' + INat.esc(u.login) + '</a></td>' +
+            '<td>' + INat.esc(u.orcid || '') + '</td><td class="num">' + INat.fmt(o.observation_count) + '</td><td class="num">' + INat.fmt(o.species_count) + '</td><td>' + INat.esc(site) + '</td></tr>'));
+        });
+        INat.setStatus(statusEl, (data.results || []).length + ' observers (top 100).', 'ok');
+      } catch (e) {
+        INat.setStatus(statusEl, 'Failed: ' + e.message, 'err');
+      }
+    }
+    var loadedPlace = null;
+    async function loadOnce() {
+      var placeId = document.getElementById('tu-place').value;
+      if (loadedPlace === placeId && document.querySelector('#tu-table tbody tr')) return;
+      loadedPlace = placeId;
+      await load();
+    }
+    document.getElementById('tu-load').addEventListener('click', load);
+    document.getElementById('tu-copy').addEventListener('click', function () {
+      var table = document.getElementById('tu-table');
+      var range = document.createRange();
+      range.selectNode(table);
+      var sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      try { document.execCommand('copy'); INat.setStatus(statusEl, 'Table copied to clipboard.', 'ok'); }
+      catch (e) { INat.setStatus(statusEl, 'Copy failed.', 'err'); }
+      sel.removeAllRanges();
+    });
+    hooks.topusers = loadOnce;
+    loadOnce();
+  })();
+
+  /* ================================================================
+     TAB 5 — Observers active in Luxembourg last N days (from lux-last-week-users.html)
+     ================================================================ */
+  (function () {
+    var statusEl = document.getElementById('lw-status');
+    async function load() {
+      var days = parseInt(document.getElementById('lw-days').value, 10) || 7;
+      var past = new Date();
+      past.setDate(past.getDate() - days);
+      var d1 = past.toISOString().split('T')[0];
+      var placeId = LUX;
+      INat.setStatus(statusEl, 'Loading observers active in the last ' + days + ' days…');
+      try {
+        var data = await INat.observers({
+          place_id: placeId, d1: d1, order: 'desc', order_by: 'observation_count',
+          fields: 'observation_count,species_count,user.icon_url,user.observations_count,user.login,user.name,user.id'
+        });
+        var logins = (data.results || []).map(function (r) { return r.user.login; }).join(',');
+        var luxTotals = {};
+        if (logins) {
+          var second = await INat.observers({
+            place_id: placeId, user_login: logins, per_page: 200,
+            fields: 'observation_count,user.login,user.id'
+          });
+          (second.results || []).forEach(function (r) { luxTotals[r.user.login] = r.observation_count; });
+        }
+        var tbody = document.querySelector('#lw-table tbody');
+        tbody.innerHTML = '';
+        (data.results || []).forEach(function (o) {
+          var login = o.user.login;
+          var totalObs = o.user.observations_count || 0;
+          var luxObs = luxTotals[login] || 0;
+          var outside = totalObs - luxObs;
+          var ratio = outside > 0 ? ((o.observation_count / outside) * 100).toFixed(3) + '%' : '∞';
+          var tr = INat.el('<tr>' +
+            '<td><a href="https://inaturalist.lu/people/' + o.user.id + '" target="_blank" rel="noopener" class="row" style="gap:8px"><img src="' + INat.esc(o.user.icon_url || '') + '" style="width:26px;height:26px;border-radius:50%"><strong>' + INat.esc(login) + '</strong></a></td>' +
+            '<td>' + INat.esc(o.user.name || '') + '</td>' +
+            '<td class="num"><a href="https://inaturalist.lu/observations?d1=' + d1 + '&place_id=' + placeId + '&user_id=' + encodeURIComponent(login) + '" target="_blank" rel="noopener">' + INat.fmt(o.observation_count) + '</a></td>' +
+            '<td class="num">' + INat.fmt(o.species_count) + '</td>' +
+            '<td class="num">' + INat.fmt(totalObs) + '</td>' +
+            '<td class="num">' + INat.fmt(luxObs) + '</td>' +
+            '<td class="num">' + INat.fmt(outside) + '</td>' +
+            '<td class="num">' + ratio + '</td></tr>');
+          tbody.appendChild(tr);
+        });
+        INat.makeSortable(document.getElementById('lw-table'), new Set([2, 3, 4, 5, 6]));
+        INat.setStatus(statusEl, (data.results || []).length + ' observers since ' + d1 + '.', 'ok');
+      } catch (e) {
+        INat.setStatus(statusEl, 'Failed: ' + e.message, 'err');
+      }
+    }
+    document.getElementById('lw-load').addEventListener('click', load);
+    hooks.lastweek = load;
+  })();
+})();
+</script>
+</body>
+</html>
