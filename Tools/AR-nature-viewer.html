@@ -115,11 +115,49 @@
   .chip.warn { color: #fbbf24; border-color: rgba(251,191,36,.5); }
   button.chip { cursor: pointer; }
   button.chip:active { transform: scale(.95); }
-  #hudBottom {
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
-    left: 8px; right: 8px;
-    justify-content: center;
+  /* ---------- Bottom view switch ---------- */
+  #viewSwitch {
+    position: fixed;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    gap: 4px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.5);
   }
+  #viewSwitch .seg {
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: .5px;
+    padding: 10px 26px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  #viewSwitch .seg.on {
+    background: var(--accent);
+    color: #fff;
+  }
+  .spin {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border: 2px solid rgba(255,255,255,.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: -1px;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
   /* ---------- Filter bar ---------- */
   #filterBar {
     position: static;
@@ -342,8 +380,9 @@
     <span class="chip" id="counter">0 obs</span>
     <span class="chip" id="accChip">GPS …</span>
     <span class="chip" id="timeChip"></span>
+    <span class="chip" id="headChip">Heading —</span>
+    <span class="chip hidden" id="loadChip"><span class="spin"></span>Loading…</span>
     <button class="chip" id="modeBtn">Mode: symbols</button>
-    <button class="chip" id="viewBtn">View: list</button>
     <button class="chip" id="fsBtn">Fullscreen</button>
     <button class="chip" id="refreshBtn">Refresh</button>
   </div>
@@ -361,8 +400,9 @@
   </div>
 </div>
 
-<div id="hudBottom" class="hud hidden">
-  <span class="chip" id="headChip">Heading —</span>
+<div id="viewSwitch" class="hidden">
+  <button class="seg on" id="swAr">AR</button>
+  <button class="seg" id="swList">List</button>
 </div>
 
 <div id="empty"></div>
@@ -386,6 +426,7 @@ const MOVE_REFETCH_M = 50;     // refetch after moving this far
 const REFETCH_MS = 60000;      // ...or after this long
 const PER_PAGE = 200;          // v1 API max page size
 const MAX_PAGES = 5;           // cap: 1000 obs per refresh, keeps API courtesy
+const AR_LIMIT = 200;          // max markers rendered in AR view (rest in list)
 let FOV = 60;                  // horizontal camera FOV in degrees (tunable)
 const HORIZON_Y_RATIO = 0.46;  // vertical anchor of the marker band
 
@@ -419,7 +460,8 @@ let rawHeading = null;          // latest device heading (deg, 0=N)
 let smooth = null;              // smoothed heading
 let northOffset = 0;            // calibration offset for non-absolute fallback
 let useAbsolute = false;
-let observations = [];          // [{id, lat, lng, bearing, dist, taxonId, el, ...}]
+let observations = [];          // all fetched obs within 100 m (drives list + map)
+let arObservations = [];        // first AR_LIMIT of observations (drives AR markers)
 let totalObs = 0;               // server-side total within the radius
 let lastQuery = null;           // {lat, lng, params}
 let lastFetch = 0;
@@ -568,6 +610,7 @@ async function fetchObservations(force) {
   if (!force && !moved && !stale) return;
   lastQuery = { lat: pos.lat, lng: pos.lng };
   lastFetch = Date.now();
+  showLoad(true);
   try {
     const byId = new Map();
     let total = 0, page = 1;
@@ -588,11 +631,18 @@ async function fetchObservations(force) {
     }
     totalObs = total;
     observations = [...byId.values()].sort((a, b) => a.dist - b.dist);
+    arObservations = observations.slice(0, AR_LIMIT);
     buildMarkers();
     updateHud();
   } catch (e) {
     toast("Offline? Showing last results");
+  } finally {
+    showLoad(false);
   }
+}
+
+function showLoad(on) {
+  $("loadChip").classList.toggle("hidden", !on);
 }
 
 function parseLatLng(o) {
@@ -635,7 +685,7 @@ function maybeRefetch() { fetchObservations(false); }
 function buildMarkers() {
   const layer = $("markers");
   layer.innerHTML = "";
-  for (const obs of observations) {
+  for (const obs of arObservations) {
     const el = document.createElement("div");
     el.className = "marker";
     el.style.setProperty("--c", (ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown).color);
@@ -675,7 +725,7 @@ function tick() {
   const heading = smooth === null ? 0 : smooth;
   $("headChip").textContent = smooth === null ? "Heading —" : `Heading ${Math.round(heading)}° ${compassPoint(heading)}`;
   const horizonY = Math.round(innerHeight * HORIZON_Y_RATIO);
-  for (const obs of viewMode === "ar" ? observations : []) {
+  for (const obs of viewMode === "ar" ? arObservations : []) {
     if (!obs.el) continue;
     const p = project(obs, heading, innerWidth);
     obs.el.style.display = p.offscreen ? "none" : "";
@@ -701,6 +751,7 @@ function tick() {
 function updateHud() {
   let c = `${observations.length} obs within ${RADIUS_M} m`;
   if (totalObs > observations.length) c += ` (of ${totalObs})`;
+  if (observations.length > AR_LIMIT) c += ` · AR shows first ${AR_LIMIT}`;
   $("counter").textContent = c;
   const tw = TIME_WINDOWS.find(w => w.value === filters.days);
   $("timeChip").textContent = tw ? tw.label : "";
@@ -758,10 +809,10 @@ function scheduleRefetch() {
 function setView(mode) {
   viewMode = mode;
   const ar = mode === "ar";
-  $("viewBtn").textContent = ar ? "View: list" : "View: AR";
+  $("swAr").classList.toggle("on", ar);
+  $("swList").classList.toggle("on", !ar);
   $("cam").classList.toggle("hidden", !ar);
   $("markers").classList.toggle("hidden", !ar);
-  $("hudBottom").classList.toggle("hidden", !ar);
   $("listView").classList.toggle("hidden", ar);
   if (!ar) {
     renderList();
@@ -879,7 +930,7 @@ async function start() {
       wakeLock = await navigator.wakeLock.request("screen");
     } catch {}
     $("start").classList.add("hidden");
-    for (const id of ["topStack", "hudBottom"])
+    for (const id of ["topStack", "viewSwitch"])
       $(id).classList.remove("hidden");
     buildTaxaChips();
     $("timeSel").value = filters.days;
@@ -895,7 +946,8 @@ async function start() {
 
 $("startBtn").addEventListener("click", start);
 $("modeBtn").addEventListener("click", () => { photoMode = !photoMode; applyPhotoMode(); });
-$("viewBtn").addEventListener("click", () => setView(viewMode === "ar" ? "list" : "ar"));
+$("swAr").addEventListener("click", () => setView("ar"));
+$("swList").addEventListener("click", () => setView("list"));
 $("refreshBtn").addEventListener("click", () => { lastQuery = null; fetchObservations(true); });
 $("fsBtn").addEventListener("click", async () => {
   try {
