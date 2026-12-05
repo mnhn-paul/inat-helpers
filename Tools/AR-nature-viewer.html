@@ -284,6 +284,47 @@
     line-height: 1.5;
   }
   .hidden { display: none !important; }
+  /* ---------- List + map mode ---------- */
+  #listView {
+    position: fixed; inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    background: #0a0d08;
+  }
+  #map { flex: 0 0 42%; min-height: 180px; }
+  #obsList {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  }
+  .obs-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+  .obs-row:active { transform: scale(.98); }
+  .obs-row .thumb {
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: #fff;
+  }
+  .obs-info { min-width: 0; }
+  .obs-name {
+    font-size: 14px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .obs-name .sci { font-weight: 400; font-style: italic; color: var(--text-dim); font-size: 12px; }
+  .obs-meta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -291,12 +332,18 @@
 <video id="cam" playsinline autoplay muted></video>
 <div id="markers"></div>
 
+<div id="listView" class="hidden">
+  <div id="map"></div>
+  <div id="obsList"></div>
+</div>
+
 <div id="topStack" class="hidden">
   <div id="hudTop" class="hud">
     <span class="chip" id="counter">0 obs</span>
     <span class="chip" id="accChip">GPS …</span>
     <span class="chip" id="timeChip"></span>
     <button class="chip" id="modeBtn">Mode: symbols</button>
+    <button class="chip" id="viewBtn">View: list</button>
     <button class="chip" id="fsBtn">Fullscreen</button>
     <button class="chip" id="refreshBtn">Refresh</button>
   </div>
@@ -337,6 +384,8 @@
 const RADIUS_M = 100;          // strict client-side range
 const MOVE_REFETCH_M = 50;     // refetch after moving this far
 const REFETCH_MS = 60000;      // ...or after this long
+const PER_PAGE = 200;          // v1 API max page size
+const MAX_PAGES = 5;           // cap: 1000 obs per refresh, keeps API courtesy
 let FOV = 60;                  // horizontal camera FOV in degrees (tunable)
 const HORIZON_Y_RATIO = 0.46;  // vertical anchor of the marker band
 
@@ -371,10 +420,13 @@ let smooth = null;              // smoothed heading
 let northOffset = 0;            // calibration offset for non-absolute fallback
 let useAbsolute = false;
 let observations = [];          // [{id, lat, lng, bearing, dist, taxonId, el, ...}]
+let totalObs = 0;               // server-side total within the radius
 let lastQuery = null;           // {lat, lng, params}
 let lastFetch = 0;
 let photoMode = false;
 let wakeLock = null;
+let viewMode = "ar";            // "ar" | "list"
+let map = null, mapLayers = null, leafletPromise = null;
 
 const filters = loadFilters();
 
@@ -485,19 +537,17 @@ function startOrientation() {
 }
 
 /* ================= iNaturalist ================= */
-function buildQuery(lat, lng) {
-  const R = RADIUS_M / 111320;
+function buildQuery(lat, lng, page) {
   const params = new URLSearchParams({
-    nelat: (lat + R).toFixed(6),
-    swlat: (lat - R).toFixed(6),
-    nelng: (lng + R / Math.cos(lat * Math.PI / 180)).toFixed(6),
-    swlng: (lng - R / Math.cos(lat * Math.PI / 180)).toFixed(6),
+    lat: lat.toFixed(6),
+    lng: lng.toFixed(6),
+    radius: (RADIUS_M / 1000).toFixed(3),   // km — server-side circle search
     geo: "true",
     photos: "true",
     order: "desc",
     order_by: "observed_on",
-    per_page: "50",
-    page: "1"
+    per_page: String(PER_PAGE),
+    page: String(page)
   });
   if (filters.taxa.size && filters.taxa.size < ICONIC.length)
     params.set("iconic_taxa", [...filters.taxa].join(","));
@@ -512,7 +562,6 @@ function buildQuery(lat, lng) {
 
 async function fetchObservations(force) {
   if (!pos) return;
-  const url = buildQuery(pos.lat, pos.lng);
   const moved = !lastQuery ||
     bearingDistance(lastQuery.lat, lastQuery.lng, pos.lat, pos.lng).dist > MOVE_REFETCH_M;
   const stale = Date.now() - lastFetch > REFETCH_MS;
@@ -520,18 +569,25 @@ async function fetchObservations(force) {
   lastQuery = { lat: pos.lat, lng: pos.lng };
   lastFetch = Date.now();
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
-    const kept = [];
-    for (const o of data.results) {
-      const ll = parseLatLng(o);
-      if (!ll) continue;
-      const { bearing, dist } = bearingDistance(pos.lat, pos.lng, ll.lat, ll.lng);
-      if (dist > RADIUS_M) continue;               // strict 100 m circle
-      kept.push(normalizeObs(o, ll.lat, ll.lng, bearing, dist));
+    const byId = new Map();
+    let total = 0, page = 1;
+    while (page <= MAX_PAGES) {
+      const res = await fetch(buildQuery(pos.lat, pos.lng, page));
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      total = data.total_results;
+      for (const o of data.results) {
+        const ll = parseLatLng(o);
+        if (!ll) continue;
+        const { bearing, dist } = bearingDistance(pos.lat, pos.lng, ll.lat, ll.lng);
+        if (dist > RADIUS_M) continue;             // belt & braces on top of radius=
+        byId.set(o.id, normalizeObs(o, ll.lat, ll.lng, bearing, dist));
+      }
+      if (data.results.length < PER_PAGE) break;   // last page reached
+      page++;
     }
-    observations = kept;
+    totalObs = total;
+    observations = [...byId.values()].sort((a, b) => a.dist - b.dist);
     buildMarkers();
     updateHud();
   } catch (e) {
@@ -619,7 +675,7 @@ function tick() {
   const heading = smooth === null ? 0 : smooth;
   $("headChip").textContent = smooth === null ? "Heading —" : `Heading ${Math.round(heading)}° ${compassPoint(heading)}`;
   const horizonY = Math.round(innerHeight * HORIZON_Y_RATIO);
-  for (const obs of observations) {
+  for (const obs of viewMode === "ar" ? observations : []) {
     if (!obs.el) continue;
     const p = project(obs, heading, innerWidth);
     obs.el.style.display = p.offscreen ? "none" : "";
@@ -643,10 +699,14 @@ function tick() {
 
 /* ================= HUD / filters UI ================= */
 function updateHud() {
-  $("counter").textContent = `${observations.length} obs within ${RADIUS_M} m`;
+  let c = `${observations.length} obs within ${RADIUS_M} m`;
+  if (totalObs > observations.length) c += ` (of ${totalObs})`;
+  $("counter").textContent = c;
   const tw = TIME_WINDOWS.find(w => w.value === filters.days);
   $("timeChip").textContent = tw ? tw.label : "";
   updateEmpty();
+  renderList();
+  updateMap();
 }
 function updateEmpty() {
   const e = $("empty");
@@ -692,6 +752,92 @@ function scheduleRefetch() {
   lastQuery = null;
   clearTimeout(refetchTimer);
   refetchTimer = setTimeout(() => fetchObservations(true), 400);
+}
+
+/* ================= List + map mode ================= */
+function setView(mode) {
+  viewMode = mode;
+  const ar = mode === "ar";
+  $("viewBtn").textContent = ar ? "View: list" : "View: AR";
+  $("cam").classList.toggle("hidden", !ar);
+  $("markers").classList.toggle("hidden", !ar);
+  $("hudBottom").classList.toggle("hidden", !ar);
+  $("listView").classList.toggle("hidden", ar);
+  if (!ar) {
+    renderList();
+    ensureMap().then(() => {
+      updateMap();
+      if (map) setTimeout(() => map.invalidateSize(), 60);
+    }).catch(() => toast("Map failed to load"));
+  }
+}
+
+function renderList() {
+  const list = $("obsList");
+  if (!list || viewMode !== "list") return;
+  list.innerHTML = "";
+  for (const obs of observations) {   // already sorted by distance
+    const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+    const row = document.createElement("div");
+    row.className = "obs-row";
+    row.innerHTML =
+      (obs.square
+        ? `<img class="thumb" loading="lazy" src="${obs.square}" alt="">`
+        : `<div class="thumb" style="background:${icon.color}">${icon.emoji}</div>`) +
+      `<div class="obs-info">
+        <div class="obs-name">${obs.common || obs.name} <span class="sci">${obs.name}</span></div>
+        <div class="obs-meta">${icon.emoji} ${Math.round(obs.dist)} m ${compassPoint(obs.bearing)} · ${obs.observedOn || "—"}${obs.user ? " · " + obs.user : ""}</div>
+      </div>`;
+    row.addEventListener("click", () => openSheet(obs));
+    list.appendChild(row);
+  }
+}
+
+function loadLeaflet() {
+  if (leafletPromise) return leafletPromise;
+  leafletPromise = new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(css);
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("Leaflet failed to load"));
+    document.head.appendChild(s);
+  });
+  return leafletPromise;
+}
+
+async function ensureMap() {
+  if (map || !pos) return;
+  await loadLeaflet();
+  map = L.map("map").setView([pos.lat, pos.lng], 17);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  mapLayers = L.layerGroup().addTo(map);
+}
+
+function updateMap() {
+  if (!map || !mapLayers || !pos) return;
+  mapLayers.clearLayers();
+  const circle = L.circle([pos.lat, pos.lng], {
+    radius: RADIUS_M, color: "#74ac00", weight: 2, fillColor: "#74ac00", fillOpacity: 0.08
+  }).addTo(mapLayers);
+  L.circleMarker([pos.lat, pos.lng], {
+    radius: 8, color: "#fff", weight: 2, fillColor: "#74ac00", fillOpacity: 1
+  }).addTo(mapLayers).bindTooltip("You are here");
+  for (const obs of observations) {
+    const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+    const m = L.circleMarker([obs.lat, obs.lng], {
+      radius: 7, color: "#fff", weight: 1.5, fillColor: icon.color, fillOpacity: 0.9
+    }).addTo(mapLayers);
+    m.bindTooltip(`${icon.emoji} ${obs.common || obs.name} — ${Math.round(obs.dist)} m`);
+    m.on("click", () => openSheet(obs));
+  }
+  map.fitBounds(circle.getBounds(), { padding: [30, 30] });
 }
 
 /* ================= Detail sheet ================= */
@@ -749,6 +895,7 @@ async function start() {
 
 $("startBtn").addEventListener("click", start);
 $("modeBtn").addEventListener("click", () => { photoMode = !photoMode; applyPhotoMode(); });
+$("viewBtn").addEventListener("click", () => setView(viewMode === "ar" ? "list" : "ar"));
 $("refreshBtn").addEventListener("click", () => { lastQuery = null; fetchObservations(true); });
 $("fsBtn").addEventListener("click", async () => {
   try {
