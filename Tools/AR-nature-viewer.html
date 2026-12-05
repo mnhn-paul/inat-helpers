@@ -192,7 +192,56 @@
     background: var(--accent-dim);
     border-color: var(--accent);
   }
-  #timeRow { display: flex; gap: 6px; margin-top: 2px; }
+  #timeRow { display: flex; gap: 6px; margin-top: 2px; align-items: center; }
+  /* ---------- Settings popover / species panel ---------- */
+  #fovPop {
+    position: fixed;
+    z-index: 7;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    right: 8px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    border-radius: 14px;
+    padding: 12px 14px;
+    width: 220px;
+    display: none;
+  }
+  #fovPop.show { display: block; }
+  #fovPop label { font-size: 12px; font-weight: 700; color: var(--text-dim); display: block; margin-bottom: 6px; }
+  #fovPop input[type=range] { width: 100%; accent-color: var(--accent); }
+  #fovPop .row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  #fovPop .val { font-size: 13px; font-weight: 700; }
+  #fovAuto { font-size: 11px; padding: 4px 10px; }
+  #spPanel {
+    position: fixed;
+    z-index: 7;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    left: 8px; right: 8px;
+    max-height: 55%;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    border-radius: 14px;
+    padding: 10px;
+    display: none;
+  }
+  #spPanel.show { display: block; }
+  #spPanel h3 { font-size: 13px; margin-bottom: 8px; color: var(--text-dim); }
+  .sp-row {
+    display: flex; gap: 10px; align-items: center;
+    padding: 6px 4px;
+    border-top: 1px solid rgba(255,255,255,.07);
+    font-size: 13px;
+  }
+  .sp-row img, .sp-row .sp-emoji {
+    width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center; font-size: 17px; color: #fff;
+  }
+  .sp-row .sp-name { font-weight: 700; }
+  .sp-row .sp-name .sci { font-weight: 400; font-style: italic; color: var(--text-dim); font-size: 11px; }
+  .sp-row .sp-count { margin-left: auto; color: var(--text-dim); font-weight: 700; white-space: nowrap; }
   select.chip {
     appearance: none;
     -webkit-appearance: none;
@@ -363,6 +412,17 @@
   }
   .obs-name .sci { font-weight: 400; font-style: italic; color: var(--text-dim); font-size: 12px; }
   .obs-meta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+  .clu {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid #fff;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.5);
+  }
 </style>
 </head>
 <body>
@@ -383,6 +443,7 @@
     <span class="chip" id="headChip">Heading —</span>
     <span class="chip hidden" id="loadChip"><span class="spin"></span>Loading…</span>
     <button class="chip" id="modeBtn">Mode: symbols</button>
+    <button class="chip" id="fovBtn">FOV 60°</button>
     <button class="chip" id="fsBtn">Fullscreen</button>
     <button class="chip" id="refreshBtn">Refresh</button>
   </div>
@@ -396,9 +457,26 @@
         <option value="30">Last 30 days</option>
         <option value="365">Last 12 months</option>
       </select>
+      <select class="chip" id="radiusSel">
+        <option value="100">100 m</option>
+        <option value="500">500 m</option>
+        <option value="1000">1000 m</option>
+      </select>
+      <button class="chip" id="spBtn">Species nearby</button>
     </div>
   </div>
 </div>
+
+<div id="fovPop">
+  <label>Camera field of view</label>
+  <input type="range" id="fovRange" min="40" max="90" step="1">
+  <div class="row">
+    <span class="val" id="fovVal">60°</span>
+    <button class="chip" id="fovAuto">Auto from camera</button>
+  </div>
+</div>
+
+<div id="spPanel"><h3>Most observed species within range</h3><div id="spList"></div></div>
 
 <div id="viewSwitch" class="hidden">
   <button class="seg on" id="swAr">AR</button>
@@ -421,14 +499,16 @@
 <script>
 "use strict";
 /* ================= Constants ================= */
-const RADIUS_M = 100;          // strict client-side range
+let RADIUS_M = Number(localStorage.getItem("arnv_radius")) || 100;  // search radius (m)
 const MOVE_REFETCH_M = 50;     // refetch after moving this far
 const REFETCH_MS = 60000;      // ...or after this long
 const PER_PAGE = 200;          // v1 API max page size
 const MAX_PAGES = 5;           // cap: 1000 obs per refresh, keeps API courtesy
 const AR_LIMIT = 200;          // max markers rendered in AR view (rest in list)
-let FOV = 60;                  // horizontal camera FOV in degrees (tunable)
+let FOV = Number(localStorage.getItem("arnv_fov")) || 60;  // horizontal camera FOV (deg)
 const HORIZON_Y_RATIO = 0.46;  // vertical anchor of the marker band
+const REF_PITCH = 60;          // beta (deg) at which the horizon band sits at HORIZON_Y_RATIO
+const PITCH_GAIN = 3;          // px of vertical shift per degree of pitch away from REF_PITCH
 
 const ICONIC = [
   { id: "Aves",           label: "Birds",          emoji: "\u{1F426}", color: "#3b82f6" },
@@ -455,9 +535,13 @@ const TIME_WINDOWS = [
 
 /* ================= State ================= */
 let stream = null;
-let pos = null;                 // {lat, lng, accuracy}
+let pos = null;                 // {lat, lng, accuracy} raw GPS fix
+let smoothPos = null;           // EMA-smoothed position used for queries/markers
 let rawHeading = null;          // latest device heading (deg, 0=N)
 let smooth = null;              // smoothed heading
+let pitchDeg = null;            // camera pitch (deviceorientation beta, deg)
+let yawRate = 0;                // gyro yaw rate (deg/s), from devicemotion
+let lastMotionT = 0;            // timestamp of last devicemotion event
 let northOffset = 0;            // calibration offset for non-absolute fallback
 let useAbsolute = false;
 let observations = [];          // all fetched obs within 100 m (drives list + map)
@@ -468,7 +552,9 @@ let lastFetch = 0;
 let photoMode = false;
 let wakeLock = null;
 let viewMode = "ar";            // "ar" | "list"
-let map = null, mapLayers = null, leafletPromise = null;
+let map = null, baseLayer = null, clusterLayer = null, clusterIndex = null;
+let leafletPromise = null, superclusterPromise = null;
+let spOpen = false;
 
 const filters = loadFilters();
 
@@ -542,6 +628,16 @@ function startGeo() {
     navigator.geolocation.watchPosition(
       p => {
         pos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+        // EMA smoothing so markers don't swim on GPS jitter (simple 1D Kalman-style filter)
+        if (!smoothPos) smoothPos = { lat: pos.lat, lng: pos.lng };
+        else {
+          const d = bearingDistance(smoothPos.lat, smoothPos.lng, pos.lat, pos.lng).dist;
+          const k = d > 20 ? 1 : 0.3;   // snap on big jumps, smooth small jitter
+          smoothPos = {
+            lat: smoothPos.lat + k * (pos.lat - smoothPos.lat),
+            lng: smoothPos.lng + k * (pos.lng - smoothPos.lng)
+          };
+        }
         updateAccChip();
         maybeRefetch();
         resolve();
@@ -565,16 +661,33 @@ function startOrientation() {
     if (e.alpha === null) return;
     useAbsolute = true;
     rawHeading = (360 - e.alpha + 360) % 360;
+    if (e.beta !== null) pitchDeg = e.beta;
   });
   window.addEventListener("deviceorientation", e => {
-    if (e.alpha === null || useAbsolute) return;
-    // relative-to-arbitrary-zero fallback; northOffset calibrates it
-    rawHeading = (360 - e.alpha + northOffset + 360) % 360;
+    if (e.alpha === null) return;
+    if (!useAbsolute) rawHeading = (360 - e.alpha + northOffset + 360) % 360;
+    if (e.beta !== null) pitchDeg = e.beta;
   });
-  // iOS 13+ permission gate
+  // Gyroscope-assisted prediction between orientation events (Madgwick-style:
+  // integrate yaw rate from devicemotion, blended with the magnetometer heading
+  // by the low-pass filter in tick()). Approximates world-frame yaw rate from
+  // device-frame rotationRate; sign may need flipping on some devices.
+  window.addEventListener("devicemotion", e => {
+    const rr = e.rotationRate;
+    if (!rr || rr.alpha === null) return;
+    const b = (pitchDeg === null ? REF_PITCH : pitchDeg) * Math.PI / 180;
+    yawRate = Math.max(-180, Math.min(180,
+      rr.gamma * Math.cos(b) + rr.alpha * Math.sin(b)));
+    lastMotionT = performance.now();
+  });
+  // iOS 13+ permission gates
   if (typeof DeviceOrientationEvent !== "undefined" &&
       typeof DeviceOrientationEvent.requestPermission === "function") {
     DeviceOrientationEvent.requestPermission().catch(() => {});
+  }
+  if (typeof DeviceMotionEvent !== "undefined" &&
+      typeof DeviceMotionEvent.requestPermission === "function") {
+    DeviceMotionEvent.requestPermission().catch(() => {});
   }
 }
 
@@ -585,7 +698,6 @@ function buildQuery(lat, lng, page) {
     lng: lng.toFixed(6),
     radius: (RADIUS_M / 1000).toFixed(3),   // km — server-side circle search
     geo: "true",
-    photos: "true",
     order: "desc",
     order_by: "observed_on",
     per_page: String(PER_PAGE),
@@ -604,25 +716,26 @@ function buildQuery(lat, lng, page) {
 
 async function fetchObservations(force) {
   if (!pos) return;
+  const here = smoothPos || pos;
   const moved = !lastQuery ||
-    bearingDistance(lastQuery.lat, lastQuery.lng, pos.lat, pos.lng).dist > MOVE_REFETCH_M;
+    bearingDistance(lastQuery.lat, lastQuery.lng, here.lat, here.lng).dist > MOVE_REFETCH_M;
   const stale = Date.now() - lastFetch > REFETCH_MS;
   if (!force && !moved && !stale) return;
-  lastQuery = { lat: pos.lat, lng: pos.lng };
+  lastQuery = { lat: here.lat, lng: here.lng };
   lastFetch = Date.now();
   showLoad(true);
   try {
     const byId = new Map();
     let total = 0, page = 1;
     while (page <= MAX_PAGES) {
-      const res = await fetch(buildQuery(pos.lat, pos.lng, page));
+      const res = await fetch(buildQuery(here.lat, here.lng, page));
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       total = data.total_results;
       for (const o of data.results) {
         const ll = parseLatLng(o);
         if (!ll) continue;
-        const { bearing, dist } = bearingDistance(pos.lat, pos.lng, ll.lat, ll.lng);
+        const { bearing, dist } = bearingDistance(here.lat, here.lng, ll.lat, ll.lng);
         if (dist > RADIUS_M) continue;             // belt & braces on top of radius=
         byId.set(o.id, normalizeObs(o, ll.lat, ll.lng, bearing, dist));
       }
@@ -673,10 +786,16 @@ function normalizeObs(o, lat, lng, bearing, dist) {
     observedOn: (o.observed_on || (o.time_observed_at || "").slice(0, 10)),
     user: (o.user && o.user.login) || "",
     uri: o.uri,
-    square: o.photos && o.photos[0] ? o.photos[0].square_url : null,
-    medium: o.photos && o.photos[0] ? (o.photos[0].medium_url || o.photos[0].url) : null,
+    // observation photo first, fall back to the taxon's default photo
+    square: photoUrl(o, t, "square_url"),
+    medium: photoUrl(o, t, "medium_url"),
     el: null
   };
+}
+function photoUrl(o, t, size) {
+  const ph = (o.photos && o.photos[0]) || t.default_photo;
+  if (!ph) return null;
+  return ph[size] || ph.url || null;
 }
 
 function maybeRefetch() { fetchObservations(false); }
@@ -721,10 +840,22 @@ function project(obs, heading, screenW) {
 }
 
 function tick() {
-  if (rawHeading !== null) smooth = smoothHeading(smooth, rawHeading);
+  // gyro prediction: integrate yaw rate over the short gap since the last
+  // devicemotion event, then let the low-pass filter blend it with the
+  // magnetometer heading (fusion instead of raw alpha)
+  let measured = rawHeading;
+  if (rawHeading !== null && lastMotionT && performance.now() - lastMotionT < 150) {
+    const dt = (performance.now() - lastMotionT) / 1000;
+    measured = (rawHeading + yawRate * dt + 360) % 360;
+  }
+  if (measured !== null) smooth = smoothHeading(smooth, measured, 0.25);
   const heading = smooth === null ? 0 : smooth;
   $("headChip").textContent = smooth === null ? "Heading —" : `Heading ${Math.round(heading)}° ${compassPoint(heading)}`;
-  const horizonY = Math.round(innerHeight * HORIZON_Y_RATIO);
+  // pitch-aware vertical placement: tilting the camera moves the horizon band
+  const baseY = innerHeight * HORIZON_Y_RATIO;
+  const pitchOff = pitchDeg === null ? 0 :
+    Math.max(-innerHeight * 0.25, Math.min(innerHeight * 0.25, (REF_PITCH - pitchDeg) * PITCH_GAIN));
+  const horizonY = Math.round(baseY + pitchOff);
   for (const obs of viewMode === "ar" ? arObservations : []) {
     if (!obs.el) continue;
     const p = project(obs, heading, innerWidth);
@@ -762,7 +893,7 @@ function updateHud() {
 function updateEmpty() {
   const e = $("empty");
   if (observations.length === 0 && pos) {
-    e.textContent = "No observations within 100 m — try widening the time filter or moving a little.";
+    e.textContent = `No observations within ${RADIUS_M} m — try widening the time filter or radius.`;
     e.style.display = "block";
   } else e.style.display = "none";
 }
@@ -860,35 +991,77 @@ function loadLeaflet() {
   return leafletPromise;
 }
 
+function loadSupercluster() {
+  if (superclusterPromise) return superclusterPromise;
+  superclusterPromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/supercluster@8.0.1/dist/supercluster.min.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("supercluster failed to load"));
+    document.head.appendChild(s);
+  });
+  return superclusterPromise;
+}
+
 async function ensureMap() {
   if (map || !pos) return;
-  await loadLeaflet();
-  map = L.map("map").setView([pos.lat, pos.lng], 17);
+  await Promise.all([loadLeaflet(), loadSupercluster()]);
+  const here = smoothPos || pos;
+  map = L.map("map").setView([here.lat, here.lng], 17);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
-  mapLayers = L.layerGroup().addTo(map);
+  baseLayer = L.layerGroup().addTo(map);     // radius circle + user dot
+  clusterLayer = L.layerGroup().addTo(map);  // clustered observation markers
+  map.on("moveend zoomend", renderClusters);
 }
 
 function updateMap() {
-  if (!map || !mapLayers || !pos) return;
-  mapLayers.clearLayers();
-  const circle = L.circle([pos.lat, pos.lng], {
+  if (!map || !baseLayer || !pos) return;
+  const here = smoothPos || pos;
+  baseLayer.clearLayers();
+  const circle = L.circle([here.lat, here.lng], {
     radius: RADIUS_M, color: "#74ac00", weight: 2, fillColor: "#74ac00", fillOpacity: 0.08
-  }).addTo(mapLayers);
-  L.circleMarker([pos.lat, pos.lng], {
+  }).addTo(baseLayer);
+  L.circleMarker([here.lat, here.lng], {
     radius: 8, color: "#fff", weight: 2, fillColor: "#74ac00", fillOpacity: 1
-  }).addTo(mapLayers).bindTooltip("You are here");
-  for (const obs of observations) {
-    const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
-    const m = L.circleMarker([obs.lat, obs.lng], {
-      radius: 7, color: "#fff", weight: 1.5, fillColor: icon.color, fillOpacity: 0.9
-    }).addTo(mapLayers);
-    m.bindTooltip(`${icon.emoji} ${obs.common || obs.name} — ${Math.round(obs.dist)} m`);
-    m.on("click", () => openSheet(obs));
-  }
+  }).addTo(baseLayer).bindTooltip("You are here");
   map.fitBounds(circle.getBounds(), { padding: [30, 30] });
+  const features = observations.map(o => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [o.lng, o.lat] },
+    properties: { id: o.id }
+  }));
+  clusterIndex = new supercluster({ radius: 60, maxZoom: 17 }).load(features);
+  renderClusters();
+}
+
+function renderClusters() {
+  if (!map || !clusterLayer || !clusterIndex) return;
+  clusterLayer.clearLayers();
+  const b = map.getBounds();
+  const clusters = clusterIndex.getClusters(
+    [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], Math.round(map.getZoom()));
+  const byId = new Map(observations.map(o => [o.id, o]));
+  for (const c of clusters) {
+    const [lng, lat] = c.geometry.coordinates;
+    if (c.properties.cluster) {
+      L.marker([lat, lng], {
+        icon: L.divIcon({ html: `<div class="clu">${c.properties.point_count}</div>`, className: "", iconSize: [36, 36], iconAnchor: [18, 18] })
+      }).addTo(clusterLayer)
+        .on("click", () => map.setView([lat, lng], Math.min(map.getZoom() + 2, 19)));
+    } else {
+      const obs = byId.get(c.properties.id);
+      if (!obs) continue;
+      const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+      const m = L.circleMarker([lat, lng], {
+        radius: 7, color: "#fff", weight: 1.5, fillColor: icon.color, fillOpacity: 0.9
+      }).addTo(clusterLayer);
+      m.bindTooltip(`${icon.emoji} ${obs.common || obs.name} — ${Math.round(obs.dist)} m`);
+      m.on("click", () => openSheet(obs));
+    }
+  }
 }
 
 /* ================= Detail sheet ================= */
@@ -912,6 +1085,55 @@ function openSheet(obs) {
 function closeSheet() {
   $("scrim").classList.remove("show");
   $("sheet").classList.remove("show");
+}
+
+/* ================= Settings: FOV / radius / species ================= */
+function setFov(v) {
+  FOV = Math.max(40, Math.min(90, Math.round(v)));
+  localStorage.setItem("arnv_fov", String(FOV));
+  $("fovRange").value = FOV;
+  $("fovVal").textContent = FOV + "°";
+  $("fovBtn").textContent = `FOV ${FOV}°`;
+}
+
+async function toggleSpecies() {
+  spOpen = !spOpen;
+  $("spPanel").classList.toggle("show", spOpen);
+  if (!spOpen || !pos) return;
+  const here = smoothPos || pos;
+  const params = new URLSearchParams({
+    lat: here.lat.toFixed(6),
+    lng: here.lng.toFixed(6),
+    radius: (RADIUS_M / 1000).toFixed(3),
+    per_page: "15"
+  });
+  if (filters.taxa.size < ICONIC.length)
+    params.set("iconic_taxa", [...filters.taxa].join(","));
+  $("spList").textContent = "Loading…";
+  try {
+    const res = await fetch("https://api.inaturalist.org/v1/observations/species_counts?" + params.toString());
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const list = $("spList");
+    list.innerHTML = "";
+    for (const r of data.results) {
+      const t = r.taxon || {};
+      const icon = ICONIC_BY_ID[t.iconic_taxon_name] || ICONIC_BY_ID.Unknown;
+      const ph = t.default_photo;
+      const row = document.createElement("div");
+      row.className = "sp-row";
+      row.innerHTML =
+        (ph && ph.square_url
+          ? `<img src="${ph.square_url}" alt="" loading="lazy">`
+          : `<div class="sp-emoji" style="background:${icon.color}">${icon.emoji}</div>`) +
+        `<div class="sp-name">${t.preferred_common_name || t.name || "?"} <span class="sci">${t.name || ""}</span></div>` +
+        `<div class="sp-count">${r.count} obs</div>`;
+      list.appendChild(row);
+    }
+    if (!data.results.length) list.textContent = "Nothing recorded here yet.";
+  } catch (e) {
+    $("spList").textContent = "Could not load species list.";
+  }
 }
 
 /* ================= Wiring ================= */
@@ -960,7 +1182,32 @@ $("timeSel").addEventListener("change", e => {
   saveFilters();
   scheduleRefetch();
 });
-$("scrim").addEventListener("click", closeSheet);
+$("radiusSel").addEventListener("change", e => {
+  RADIUS_M = Number(e.target.value);
+  localStorage.setItem("arnv_radius", String(RADIUS_M));
+  scheduleRefetch();
+});
+$("spBtn").addEventListener("click", toggleSpecies);
+$("fovBtn").addEventListener("click", () => $("fovPop").classList.toggle("show"));
+$("fovRange").addEventListener("input", e => setFov(Number(e.target.value)));
+$("fovAuto").addEventListener("click", () => {
+  const track = stream && stream.getVideoTracks()[0];
+  const s = track && track.getSettings ? track.getSettings() : null;
+  if (s && s.fieldOfView) {
+    setFov(s.fieldOfView);
+    toast(`FOV set from camera: ${Math.round(s.fieldOfView)}°`);
+  } else {
+    toast("This camera does not expose its FOV — set it manually");
+  }
+});
+$("scrim").addEventListener("click", () => {
+  closeSheet();
+  $("fovPop").classList.remove("show");
+  if (spOpen) toggleSpecies();
+});
+
+setFov(FOV);
+$("radiusSel").value = String(RADIUS_M);
 
 // dev override: ?lat=..&lng=..
 (function devOverride() {
@@ -968,7 +1215,7 @@ $("scrim").addEventListener("click", closeSheet);
   if (q.get("lat") && q.get("lng")) {
     const fake = { lat: parseFloat(q.get("lat")), lng: parseFloat(q.get("lng")), accuracy: 5 };
     const orig = startGeo;
-    startGeo = () => new Promise(res => { pos = fake; updateAccChip(); maybeRefetch(); res(); });
+    startGeo = () => new Promise(res => { pos = fake; smoothPos = { lat: fake.lat, lng: fake.lng }; updateAccChip(); maybeRefetch(); res(); });
   }
 })();
 </script>
