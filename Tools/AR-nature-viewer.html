@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AR Nature Viewer — iNaturalist</title>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<style>
+  :root {
+    --accent: #74ac00;
+    --accent-dim: rgba(116, 172, 0, 0.25);
+    --panel: rgba(12, 16, 10, 0.72);
+    --panel-border: rgba(255, 255, 255, 0.14);
+    --text: #f2f5ee;
+    --text-dim: #b9c2ae;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  #cam {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    z-index: 0;
+  }
+  #markers {
+    position: fixed; inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .marker {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: auto;
+    cursor: pointer;
+    will-change: transform;
+    transition: opacity .25s;
+  }
+  .marker .disc {
+    width: 52px; height: 52px;
+    margin: -26px 0 0 -26px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26px;
+    background: var(--c, #9ca3af);
+    border: 3px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 2px 10px rgba(0,0,0,.55);
+  }
+  .marker .ph {
+    display: none;
+    width: 52px; height: 52px;
+    margin: -26px 0 0 -26px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid var(--c, #9ca3af);
+    box-shadow: 0 2px 10px rgba(0,0,0,.55);
+    background: #1a1f18;
+  }
+  #markers.photo-mode .marker .disc { display: none; }
+  #markers.photo-mode .marker .ph.loaded { display: block; }
+  .marker .dist {
+    position: absolute;
+    top: 28px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+    background: rgba(0,0,0,.6);
+    padding: 1px 6px;
+    border-radius: 8px;
+    color: #fff;
+  }
+  /* ---------- HUD ---------- */
+  .hud {
+    position: fixed;
+    z-index: 5;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  #hudTop {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    left: 8px; right: 8px;
+  }
+  .chip {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .chip.warn { color: #fbbf24; border-color: rgba(251,191,36,.5); }
+  button.chip { cursor: pointer; }
+  button.chip:active { transform: scale(.95); }
+  #hudBottom {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+    left: 8px; right: 8px;
+    justify-content: center;
+  }
+  /* ---------- Filter bar ---------- */
+  #filterBar {
+    position: fixed;
+    z-index: 5;
+    top: calc(env(safe-area-inset-top, 0px) + 44px);
+    left: 0; right: 0;
+    padding: 4px 8px 6px;
+    background: linear-gradient(rgba(0,0,0,.45), transparent);
+  }
+  #taxaRow {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  #taxaRow::-webkit-scrollbar { display: none; }
+  .taxon-chip {
+    flex: 0 0 auto;
+    border-radius: 999px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    backdrop-filter: blur(8px);
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    cursor: pointer;
+    opacity: .45;
+  }
+  .taxon-chip.on {
+    opacity: 1;
+    color: #fff;
+    background: var(--accent-dim);
+    border-color: var(--accent);
+  }
+  #timeRow { display: flex; gap: 6px; margin-top: 2px; }
+  select.chip {
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+  }
+  /* ---------- Start overlay ---------- */
+  #start {
+    position: fixed; inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: radial-gradient(ellipse at center, #16210f 0%, #060805 75%);
+    text-align: center;
+    padding: 24px;
+  }
+  #start h1 { font-size: 26px; font-weight: 800; letter-spacing: .5px; }
+  #start p { color: var(--text-dim); font-size: 14px; max-width: 340px; line-height: 1.5; }
+  #startBtn {
+    margin-top: 8px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    font-size: 17px;
+    font-weight: 700;
+    padding: 14px 34px;
+    cursor: pointer;
+    box-shadow: 0 4px 18px rgba(116,172,0,.45);
+  }
+  #startBtn:active { transform: scale(.96); }
+  #startStatus { font-size: 12px; color: var(--text-dim); min-height: 16px; }
+  #start .hint { font-size: 11px; color: #7d8774; }
+  /* ---------- Bottom sheet ---------- */
+  #scrim {
+    position: fixed; inset: 0;
+    z-index: 8;
+    background: rgba(0,0,0,.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s;
+  }
+  #scrim.show { opacity: 1; pointer-events: auto; }
+  #sheet {
+    position: fixed;
+    z-index: 9;
+    left: 0; right: 0;
+    bottom: 0;
+    background: #10150d;
+    border-top: 1px solid var(--panel-border);
+    border-radius: 18px 18px 0 0;
+    padding: 14px 16px calc(env(safe-area-inset-bottom, 0px) + 18px);
+    transform: translateY(105%);
+    transition: transform .3s cubic-bezier(.2,.8,.25,1);
+    max-height: 72%;
+    overflow-y: auto;
+  }
+  #sheet.show { transform: translateY(0); }
+  #sheet img.detail {
+    width: 100%;
+    border-radius: 12px;
+    display: block;
+    margin-bottom: 10px;
+    max-height: 38vh;
+    object-fit: cover;
+  }
+  #sheet h2 { font-size: 18px; font-style: italic; }
+  #sheet .common { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  #sheet .meta { font-size: 13px; color: var(--text-dim); line-height: 1.6; }
+  #sheet .taxonTag {
+    display: inline-block;
+    font-size: 11px; font-weight: 700;
+    border-radius: 999px;
+    padding: 2px 9px;
+    margin-bottom: 8px;
+    color: #fff;
+  }
+  #openInat {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
+    background: var(--accent);
+    color: #fff;
+    text-align: center;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 15px;
+    border-radius: 999px;
+    padding: 12px;
+  }
+  /* ---------- Toast / empty ---------- */
+  #toast {
+    position: fixed;
+    z-index: 15;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: rgba(20,24,16,.92);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s, transform .25s;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #empty {
+    position: fixed;
+    z-index: 4;
+    top: 42%; left: 50%;
+    transform: translate(-50%,-50%);
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 14px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    padding: 14px 20px;
+    border-radius: 14px;
+    display: none;
+    max-width: 80%;
+    line-height: 1.5;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<video id="cam" playsinline autoplay muted></video>
+<div id="markers"></div>
+
+<div id="hudTop" class="hud hidden">
+  <span class="chip" id="counter">0 obs</span>
+  <span class="chip" id="accChip">GPS …</span>
+  <span class="chip" id="timeChip"></span>
+  <button class="chip" id="modeBtn">Mode: symbols</button>
+  <button class="chip" id="fsBtn">Fullscreen</button>
+  <button class="chip" id="refreshBtn">Refresh</button>
+</div>
+
+<div id="filterBar" class="hidden">
+  <div id="taxaRow"></div>
+  <div id="timeRow">
+    <select class="chip" id="timeSel">
+      <option value="">Any time</option>
+      <option value="7">Last 7 days</option>
+      <option value="30">Last 30 days</option>
+      <option value="365">Last 12 months</option>
+    </select>
+  </div>
+</div>
+
+<div id="hudBottom" class="hud hidden">
+  <span class="chip" id="headChip">Heading —</span>
+</div>
+
+<div id="empty"></div>
+<div id="toast"></div>
+<div id="scrim"></div>
+<div id="sheet"></div>
+
+<div id="start">
+  <h1>AR Nature Viewer</h1>
+  <p>Point your camera in any direction and see iNaturalist observations within 100&nbsp;m as live AR markers.</p>
+  <button id="startBtn">Start camera</button>
+  <div id="startStatus"></div>
+  <p class="hint">Requires HTTPS (or localhost). Camera, GPS and compass are used on-device only.</p>
+</div>
+
+<script>
+"use strict";
+/* ================= Constants ================= */
+const RADIUS_M = 100;          // strict client-side range
+const MOVE_REFETCH_M = 50;     // refetch after moving this far
+const REFETCH_MS = 60000;      // ...or after this long
+let FOV = 60;                  // horizontal camera FOV in degrees (tunable)
+const HORIZON_Y_RATIO = 0.46;  // vertical anchor of the marker band
+
+const ICONIC = [
+  { id: "Aves",           label: "Birds",          emoji: "\u{1F426}", color: "#3b82f6" },
+  { id: "Mammalia",       label: "Mammals",        emoji: "\u{1F98A}", color: "#f59e0b" },
+  { id: "Plantae",        label: "Plants",         emoji: "\u{1F33F}", color: "#22c55e" },
+  { id: "Insecta",        label: "Insects",        emoji: "\u{1F41D}", color: "#eab308" },
+  { id: "Fungi",          label: "Fungi",          emoji: "\u{1F344}", color: "#a855f7" },
+  { id: "Reptilia",       label: "Reptiles",       emoji: "\u{1F98E}", color: "#10b981" },
+  { id: "Amphibia",       label: "Amphibians",     emoji: "\u{1F438}", color: "#14b8a6" },
+  { id: "Arachnida",      label: "Arachnids",      emoji: "\u{1F577}\uFE0F", color: "#6b7280" },
+  { id: "Mollusca",       label: "Mollusks",       emoji: "\u{1F40C}", color: "#ec4899" },
+  { id: "Actinopterygii", label: "Fish",           emoji: "\u{1F41F}", color: "#0ea5e9" },
+  { id: "Animalia",       label: "Other animals",  emoji: "\u{1F43E}", color: "#9ca3af" },
+  { id: "Unknown",        label: "Unknown",        emoji: "\u2753",     color: "#9ca3af" }
+];
+const ICONIC_BY_ID = Object.fromEntries(ICONIC.map(t => [t.id, t]));
+
+const TIME_WINDOWS = [
+  { value: "",    label: "Any time" },
+  { value: "7",   label: "Last 7 days" },
+  { value: "30",  label: "Last 30 days" },
+  { value: "365", label: "Last 12 months" }
+];
+
+/* ================= State ================= */
+let stream = null;
+let pos = null;                 // {lat, lng, accuracy}
+let rawHeading = null;          // latest device heading (deg, 0=N)
+let smooth = null;              // smoothed heading
+let northOffset = 0;            // calibration offset for non-absolute fallback
+let useAbsolute = false;
+let observations = [];          // [{id, lat, lng, bearing, dist, taxonId, el, ...}]
+let lastQuery = null;           // {lat, lng, params}
+let lastFetch = 0;
+let photoMode = false;
+let wakeLock = null;
+
+const filters = loadFilters();
+
+function loadFilters() {
+  try {
+    const f = JSON.parse(localStorage.getItem("arnv_filters") || "{}");
+    return {
+      taxa: Array.isArray(f.taxa) && f.taxa.length ? new Set(f.taxa) : new Set(ICONIC.map(t => t.id)),
+      days: (f.days === "" || f.days === null || f.days === undefined) ? "" : String(f.days)
+    };
+  } catch { return { taxa: new Set(ICONIC.map(t => t.id)), days: "" }; }
+}
+function saveFilters() {
+  localStorage.setItem("arnv_filters", JSON.stringify({ taxa: [...filters.taxa], days: filters.days }));
+}
+
+/* ================= Helpers ================= */
+const $ = id => document.getElementById(id);
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function bearingDistance(lat1, lng1, lat2, lng2) {
+  const r = Math.PI / 180;
+  const φ1 = lat1 * r, φ2 = lat2 * r, Δλ = (lng2 - lng1) * r;
+  const y = Math.sin(Δλ) * Math.cos(φ2);
+  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+  const bearing = (Math.atan2(y, x) / r + 360) % 360;
+  const R = 6371e3, Δφ = (lat2 - lat1) * r;
+  const a = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+  const dist = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return { bearing, dist };
+}
+function smoothHeading(prev, next, k = 0.15) {
+  if (prev === null) return next;
+  let d = next - prev;
+  if (d > 180) d -= 360; else if (d < -180) d += 360;
+  return (prev + k * d + 360) % 360;
+}
+function compassPoint(deg) {
+  const pts = ["N","NE","E","SE","S","SW","W","NW"];
+  return pts[Math.round(deg / 45) % 8];
+}
+
+/* ================= Camera / sensors ================= */
+async function startCamera() {
+  const video = $("cam");
+  const attempts = [
+    { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
+    { facingMode: "environment" },
+    { facingMode: true }
+  ];
+  let lastErr = null;
+  for (const c of attempts) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: c, audio: false });
+      video.srcObject = stream;
+      return true;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error("Camera unavailable");
+}
+
+function startGeo() {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) return reject(new Error("Geolocation not supported"));
+    navigator.geolocation.watchPosition(
+      p => {
+        pos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+        updateAccChip();
+        maybeRefetch();
+        resolve();
+      },
+      err => reject(err),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+  });
+}
+
+function updateAccChip() {
+  const chip = $("accChip");
+  if (!pos) return;
+  chip.textContent = `GPS ±${Math.round(pos.accuracy)} m`;
+  chip.classList.toggle("warn", pos.accuracy > 50);
+}
+
+function startOrientation() {
+  useAbsolute = false;
+  window.addEventListener("deviceorientationabsolute", e => {
+    if (e.alpha === null) return;
+    useAbsolute = true;
+    rawHeading = (360 - e.alpha + 360) % 360;
+  });
+  window.addEventListener("deviceorientation", e => {
+    if (e.alpha === null || useAbsolute) return;
+    // relative-to-arbitrary-zero fallback; northOffset calibrates it
+    rawHeading = (360 - e.alpha + northOffset + 360) % 360;
+  });
+  // iOS 13+ permission gate
+  if (typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function") {
+    DeviceOrientationEvent.requestPermission().catch(() => {});
+  }
+}
+
+/* ================= iNaturalist ================= */
+function buildQuery(lat, lng) {
+  const R = RADIUS_M / 111320;
+  const params = new URLSearchParams({
+    nelat: (lat + R).toFixed(6),
+    swlat: (lat - R).toFixed(6),
+    nelng: (lng + R / Math.cos(lat * Math.PI / 180)).toFixed(6),
+    swlng: (lng - R / Math.cos(lat * Math.PI / 180)).toFixed(6),
+    geo: "true",
+    photos: "true",
+    order: "desc",
+    order_by: "observed_on",
+    per_page: "50",
+    page: "1"
+  });
+  if (filters.taxa.size && filters.taxa.size < ICONIC.length)
+    params.set("iconic_taxa", [...filters.taxa].join(","));
+  if (filters.days !== "") {
+    const now = new Date();
+    const from = new Date(now.getTime() - Number(filters.days) * 86400e3);
+    params.set("d1", from.toISOString().slice(0, 10));
+    params.set("d2", now.toISOString().slice(0, 10));
+  }
+  return `https://api.inaturalist.org/v1/observations?${params.toString()}`;
+}
+
+async function fetchObservations(force) {
+  if (!pos) return;
+  const url = buildQuery(pos.lat, pos.lng);
+  const moved = !lastQuery ||
+    bearingDistance(lastQuery.lat, lastQuery.lng, pos.lat, pos.lng).dist > MOVE_REFETCH_M;
+  const stale = Date.now() - lastFetch > REFETCH_MS;
+  if (!force && !moved && !stale) return;
+  lastQuery = { lat: pos.lat, lng: pos.lng };
+  lastFetch = Date.now();
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const kept = [];
+    for (const o of data.results) {
+      if (!o.geo || !o.latitude || !o.longitude) continue;
+      const { bearing, dist } = bearingDistance(pos.lat, pos.lng, o.latitude, o.longitude);
+      if (dist > RADIUS_M) continue;               // strict 100 m circle
+      kept.push(normalizeObs(o, bearing, dist));
+    }
+    observations = kept;
+    buildMarkers();
+    updateHud();
+  } catch (e) {
+    toast("Offline? Showing last results");
+  }
+}
+
+function normalizeObs(o, bearing, dist) {
+  const t = o.taxon || {};
+  const taxonId = ICONIC_BY_ID[t.iconic_taxon_name] ? t.iconic_taxon_name
+    : (t.iconic_taxon_name === "Animalia" || t.id ? (t.iconic_taxon_name || "Animalia") : "Unknown");
+  const icon = ICONIC_BY_ID[taxonId] || ICONIC_BY_ID[t.iconic_taxon_name] || ICONIC_BY_ID.Unknown;
+  return {
+    id: o.id,
+    lat: o.latitude, lng: o.longitude,
+    bearing, dist,
+    taxonId: icon.id,
+    name: t.name || "Unknown",
+    common: t.preferred_common_name || "",
+    observedOn: (o.observed_on || (o.time_observed_at || "").slice(0, 10)),
+    user: (o.user && o.user.login) || "",
+    uri: o.uri,
+    square: o.photos && o.photos[0] ? o.photos[0].square_url : null,
+    medium: o.photos && o.photos[0] ? (o.photos[0].medium_url || o.photos[0].url) : null,
+    el: null
+  };
+}
+
+function maybeRefetch() { fetchObservations(false); }
+
+/* ================= Markers ================= */
+function buildMarkers() {
+  const layer = $("markers");
+  layer.innerHTML = "";
+  for (const obs of observations) {
+    const el = document.createElement("div");
+    el.className = "marker";
+    el.style.setProperty("--c", (ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown).color);
+    const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+    el.innerHTML =
+      `<div class="disc">${icon.emoji}</div>` +
+      (obs.square ? `<img class="ph" alt="" loading="lazy">` : `<div class="ph loaded disc">${icon.emoji}</div>`) +
+      `<div class="dist">${Math.round(obs.dist)} m</div>`;
+    if (obs.square) {
+      const img = el.querySelector("img.ph");
+      img.src = obs.square;
+      img.onload = () => img.classList.add("loaded");
+    }
+    el.addEventListener("click", ev => { ev.stopPropagation(); openSheet(obs); });
+    layer.appendChild(el);
+    obs.el = el;
+  }
+  applyPhotoMode();
+  updateEmpty();
+}
+
+function applyPhotoMode() {
+  $("markers").classList.toggle("photo-mode", photoMode);
+  $("modeBtn").textContent = photoMode ? "Mode: photos" : "Mode: symbols";
+}
+
+function project(obs, heading, screenW) {
+  let delta = obs.bearing - heading;
+  if (delta > 180) delta -= 360; else if (delta < -180) delta += 360;
+  const offscreen = Math.abs(delta) > FOV / 2;
+  const x = screenW / 2 + (delta / FOV) * screenW;
+  return { x, offscreen, delta };
+}
+
+function tick() {
+  if (rawHeading !== null) smooth = smoothHeading(smooth, rawHeading);
+  const heading = smooth === null ? 0 : smooth;
+  $("headChip").textContent = smooth === null ? "Heading —" : `Heading ${Math.round(heading)}° ${compassPoint(heading)}`;
+  const horizonY = Math.round(innerHeight * HORIZON_Y_RATIO);
+  for (const obs of observations) {
+    if (!obs.el) continue;
+    const p = project(obs, heading, innerWidth);
+    obs.el.style.display = p.offscreen ? "none" : "";
+    if (!p.offscreen) {
+      const size = Math.max(28, Math.min(64, 64 - obs.dist * 0.4));
+      const op = Math.max(0.45, Math.min(1, 1.1 - obs.dist / RADIUS_M));
+      obs.el.style.transform = `translate(${p.x}px, ${horizonY}px)`;
+      obs.el.style.opacity = op;
+      obs.el.style.zIndex = String(100 - Math.round(obs.dist));
+      const disc = obs.el.firstElementChild;
+      const ph = obs.el.children[1];
+      for (const c of [disc, ph]) {
+        c.style.width = c.style.height = size + "px";
+        c.style.margin = (-size / 2) + "px 0 0 " + (-size / 2) + "px";
+        c.style.fontSize = (size * 0.5) + "px";
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ================= HUD / filters UI ================= */
+function updateHud() {
+  $("counter").textContent = `${observations.length} obs within ${RADIUS_M} m`;
+  const tw = TIME_WINDOWS.find(w => w.value === filters.days);
+  $("timeChip").textContent = tw ? tw.label : "";
+  updateEmpty();
+}
+function updateEmpty() {
+  const e = $("empty");
+  if (observations.length === 0 && pos) {
+    e.textContent = "No observations within 100 m — try widening the time filter or moving a little.";
+    e.style.display = "block";
+  } else e.style.display = "none";
+}
+
+function buildTaxaChips() {
+  const row = $("taxaRow");
+  row.innerHTML = "";
+  const all = document.createElement("button");
+  all.className = "taxon-chip";
+  all.textContent = "All";
+  all.addEventListener("click", () => {
+    filters.taxa = new Set(ICONIC.map(t => t.id));
+    saveFilters(); syncChips(); scheduleRefetch();
+  });
+  row.appendChild(all);
+  for (const t of ICONIC) {
+    const c = document.createElement("button");
+    c.className = "taxon-chip";
+    c.textContent = `${t.emoji} ${t.label}`;
+    c.dataset.id = t.id;
+    c.addEventListener("click", () => {
+      if (filters.taxa.has(t.id)) filters.taxa.delete(t.id); else filters.taxa.add(t.id);
+      if (filters.taxa.size === 0) filters.taxa.add(t.id); // keep at least one
+      saveFilters(); syncChips(); scheduleRefetch();
+    });
+    row.appendChild(c);
+  }
+  syncChips();
+}
+function syncChips() {
+  document.querySelectorAll(".taxon-chip[data-id]").forEach(c =>
+    c.classList.toggle("on", filters.taxa.has(c.dataset.id)));
+}
+
+let refetchTimer = null;
+function scheduleRefetch() {
+  // client-side: hide/show cached obs immediately, then refetch once (debounced)
+  lastQuery = null;
+  clearTimeout(refetchTimer);
+  refetchTimer = setTimeout(() => fetchObservations(true), 400);
+}
+
+/* ================= Detail sheet ================= */
+function openSheet(obs) {
+  const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+  $("sheet").innerHTML = `
+    ${obs.medium ? `<img class="detail" src="${obs.medium}" alt="">` : ""}
+    <span class="taxonTag" style="background:${icon.color}">${icon.emoji} ${icon.label}</span>
+    <div class="common">${obs.common || obs.name}</div>
+    <h2>${obs.name}</h2>
+    <div class="meta">
+      Observed: ${obs.observedOn || "—"}<br>
+      ${Math.round(obs.dist)} m ${compassPoint(obs.bearing)} (${Math.round(obs.bearing)}°)
+      ${obs.user ? `<br>Observer: ${obs.user}` : ""}
+    </div>
+    <a id="openInat" href="${obs.uri}" target="_blank" rel="noopener">Open on iNaturalist</a>
+  `;
+  $("scrim").classList.add("show");
+  $("sheet").classList.add("show");
+}
+function closeSheet() {
+  $("scrim").classList.remove("show");
+  $("sheet").classList.remove("show");
+}
+
+/* ================= Wiring ================= */
+async function start() {
+  const status = $("startStatus");
+  const btn = $("startBtn");
+  btn.disabled = true;
+  try {
+    status.textContent = "Requesting camera…";
+    await startCamera();
+    status.textContent = "Requesting GPS…";
+    await startGeo();
+    status.textContent = "Starting compass…";
+    startOrientation();
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+    } catch {}
+    $("start").classList.add("hidden");
+    for (const id of ["hudTop", "hudBottom", "filterBar"])
+      $(id).classList.remove("hidden");
+    buildTaxaChips();
+    $("timeSel").value = filters.days;
+    await fetchObservations(true);
+    requestAnimationFrame(tick);
+    toast("Point your camera around");
+  } catch (e) {
+    btn.disabled = false;
+    status.textContent = "Failed: " + (e && e.message ? e.message : e) +
+      " — camera and GPS are required (HTTPS needed).";
+  }
+}
+
+$("startBtn").addEventListener("click", start);
+$("modeBtn").addEventListener("click", () => { photoMode = !photoMode; applyPhotoMode(); });
+$("refreshBtn").addEventListener("click", () => { lastQuery = null; fetchObservations(true); });
+$("fsBtn").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {}
+});
+$("timeSel").addEventListener("change", e => {
+  filters.days = e.target.value;
+  saveFilters();
+  scheduleRefetch();
+});
+$("scrim").addEventListener("click", closeSheet);
+
+// dev override: ?lat=..&lng=..
+(function devOverride() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("lat") && q.get("lng")) {
+    const fake = { lat: parseFloat(q.get("lat")), lng: parseFloat(q.get("lng")), accuracy: 5 };
+    const orig = startGeo;
+    startGeo = () => new Promise(res => { pos = fake; updateAccChip(); maybeRefetch(); res(); });
+  }
+})();
+</script>
+</body>
+</html>
