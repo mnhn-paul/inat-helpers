@@ -88,10 +88,18 @@
     align-items: center;
     flex-wrap: wrap;
   }
-  #hudTop {
+  #topStack {
+    position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 8px);
     left: 8px; right: 8px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
   }
+  #topStack .chip, #topStack .taxon-chip { pointer-events: auto; }
+  #hudTop { position: static; }
   .chip {
     background: var(--panel);
     border: 1px solid var(--panel-border);
@@ -114,12 +122,10 @@
   }
   /* ---------- Filter bar ---------- */
   #filterBar {
-    position: fixed;
-    z-index: 5;
-    top: calc(env(safe-area-inset-top, 0px) + 44px);
-    left: 0; right: 0;
-    padding: 4px 8px 6px;
+    position: static;
+    padding: 2px 0 4px;
     background: linear-gradient(rgba(0,0,0,.45), transparent);
+    border-radius: 12px;
   }
   #taxaRow {
     display: flex;
@@ -285,24 +291,26 @@
 <video id="cam" playsinline autoplay muted></video>
 <div id="markers"></div>
 
-<div id="hudTop" class="hud hidden">
-  <span class="chip" id="counter">0 obs</span>
-  <span class="chip" id="accChip">GPS …</span>
-  <span class="chip" id="timeChip"></span>
-  <button class="chip" id="modeBtn">Mode: symbols</button>
-  <button class="chip" id="fsBtn">Fullscreen</button>
-  <button class="chip" id="refreshBtn">Refresh</button>
-</div>
+<div id="topStack" class="hidden">
+  <div id="hudTop" class="hud">
+    <span class="chip" id="counter">0 obs</span>
+    <span class="chip" id="accChip">GPS …</span>
+    <span class="chip" id="timeChip"></span>
+    <button class="chip" id="modeBtn">Mode: symbols</button>
+    <button class="chip" id="fsBtn">Fullscreen</button>
+    <button class="chip" id="refreshBtn">Refresh</button>
+  </div>
 
-<div id="filterBar" class="hidden">
-  <div id="taxaRow"></div>
-  <div id="timeRow">
-    <select class="chip" id="timeSel">
-      <option value="">Any time</option>
-      <option value="7">Last 7 days</option>
-      <option value="30">Last 30 days</option>
-      <option value="365">Last 12 months</option>
-    </select>
+  <div id="filterBar">
+    <div id="taxaRow"></div>
+    <div id="timeRow">
+      <select class="chip" id="timeSel">
+        <option value="">Any time</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="365">Last 12 months</option>
+      </select>
+    </div>
   </div>
 </div>
 
@@ -517,10 +525,11 @@ async function fetchObservations(force) {
     const data = await res.json();
     const kept = [];
     for (const o of data.results) {
-      if (!o.geo || !o.latitude || !o.longitude) continue;
-      const { bearing, dist } = bearingDistance(pos.lat, pos.lng, o.latitude, o.longitude);
+      const ll = parseLatLng(o);
+      if (!ll) continue;
+      const { bearing, dist } = bearingDistance(pos.lat, pos.lng, ll.lat, ll.lng);
       if (dist > RADIUS_M) continue;               // strict 100 m circle
-      kept.push(normalizeObs(o, bearing, dist));
+      kept.push(normalizeObs(o, ll.lat, ll.lng, bearing, dist));
     }
     observations = kept;
     buildMarkers();
@@ -530,14 +539,27 @@ async function fetchObservations(force) {
   }
 }
 
-function normalizeObs(o, bearing, dist) {
+function parseLatLng(o) {
+  // v1 observations expose location as "lat,lng" and geojson.coordinates as [lng,lat]
+  if (o.geojson && Array.isArray(o.geojson.coordinates) && o.geojson.coordinates.length >= 2) {
+    const [lng, lat] = o.geojson.coordinates.map(Number);
+    if (isFinite(lat) && isFinite(lng)) return { lat, lng };
+  }
+  if (typeof o.location === "string" && o.location.includes(",")) {
+    const [lat, lng] = o.location.split(",").map(Number);
+    if (isFinite(lat) && isFinite(lng)) return { lat, lng };
+  }
+  return null;
+}
+
+function normalizeObs(o, lat, lng, bearing, dist) {
   const t = o.taxon || {};
   const taxonId = ICONIC_BY_ID[t.iconic_taxon_name] ? t.iconic_taxon_name
     : (t.iconic_taxon_name === "Animalia" || t.id ? (t.iconic_taxon_name || "Animalia") : "Unknown");
   const icon = ICONIC_BY_ID[taxonId] || ICONIC_BY_ID[t.iconic_taxon_name] || ICONIC_BY_ID.Unknown;
   return {
     id: o.id,
-    lat: o.latitude, lng: o.longitude,
+    lat, lng,
     bearing, dist,
     taxonId: icon.id,
     name: t.name || "Unknown",
@@ -711,7 +733,7 @@ async function start() {
       wakeLock = await navigator.wakeLock.request("screen");
     } catch {}
     $("start").classList.add("hidden");
-    for (const id of ["hudTop", "hudBottom", "filterBar"])
+    for (const id of ["topStack", "hudBottom"])
       $(id).classList.remove("hidden");
     buildTaxaChips();
     $("timeSel").value = filters.days;
