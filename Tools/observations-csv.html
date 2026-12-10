@@ -47,8 +47,9 @@
   <h1>Observations CSV export</h1>
   <p class="sub">Paste an iNaturalist observations query (the parameter string from the API or from an
   iNaturalist search URL). All matching observations are downloaded page by page and exported as a CSV
-  that <strong>includes the annotations</strong> — as one column per annotated attribute plus the raw
-  annotation JSON — which the standard iNaturalist export does not provide.</p>
+  that <strong>includes the annotations</strong> — a human-readable <code>annotations</code> column
+  (e.g. “Life Stage: Larva; Sex: Female”, resolved via the controlled-terms API), one column per
+  annotated attribute, and the raw annotation JSON — which the standard iNaturalist export does not provide.</p>
 
   <label class="lbl" for="query">API query parameters</label>
   <textarea id="query" spellcheck="false">quality_grade=any&identifications=any&place_id=8147&taxon_id=20978&verifiable=true&spam=false</textarea>
@@ -92,7 +93,10 @@
     The observations API serves at most 10,000 results per query — if your query reports more, narrow it
     (e.g. split by year with <code>d1</code>/<code>d2</code>). Pagination defaults to
     <code>order=asc&amp;order_by=id</code> for stable paging unless your query sets its own ordering.
-    The CSV is UTF-8 with a BOM (Excel-friendly) and RFC&nbsp;4180 quoting.
+    The CSV is UTF-8 with a BOM (Excel-friendly) and RFC&nbsp;4180 quoting. Annotation codes are
+    resolved to labels with one extra <code>GET /v1/controlled_terms</code> request (e.g.
+    <code>1|6</code> = Life Stage: Larva); <code>annotations_raw</code> always keeps the untouched
+    API JSON, including the annotating user and votes.
   </p>
 </main>
 
@@ -104,6 +108,7 @@ var API_BASE = {
   v1: 'https://api.inaturalist.org/v1/observations',
   v2: 'https://api.inaturalist.org/v2/observations'
 };
+var CONTROLLED_TERMS_URL = 'https://api.inaturalist.org/v1/controlled_terms?per_page=200';
 var MIN_REQUEST_INTERVAL_MS = 1000;  /* ~60 req/min, the recommended anonymous pace */
 var MAX_RETRIES = 8;
 var API_RESULT_CAP = 10000;          /* /observations paginates at most 10,000 results */
@@ -180,36 +185,85 @@ function coords(o) {
   return ['', ''];
 }
 
-/* Normalizes an annotation to [attributeLabel, valueLabel] for both API versions:
-   v1 uses concatenated_attr_labels, v2 nests controlled_attribute/controlled_value. */
-function annotationPair(a) {
+/* Builds a lookup from /v1/controlled_terms results:
+   attrs: {attrId: label}, vals: {valId: label}, and pairs: {"attrId|valId": [attrLabel, valLabel]}.
+   Value IDs are only unique within their attribute (e.g. 20 = "Cannot Be Determined" under both
+   Sex=9 and Alive or Dead=17), so pair lookups must be keyed by "attrId|valId" — the same string
+   the API returns as concatenated_attr_val. Handles attributes with nested `values` arrays
+   as well as flat term lists. */
+function buildTermMap(results) {
+  var map = { attrs: {}, vals: {}, pairs: {} };
+  (results || []).forEach(function (t) {
+    if (!t) return;
+    if (Array.isArray(t.values)) {
+      if (t.label) map.attrs[t.id] = t.label;
+      t.values.forEach(function (v) {
+        if (!v || !v.label) return;
+        map.vals[v.id] = v.label;
+        if (t.label) map.pairs[t.id + '|' + v.id] = [t.label, v.label];
+      });
+    } else if (t.is_value) {
+      if (t.label) map.vals[t.id] = t.label;
+    } else if (t.label) {
+      map.attrs[t.id] = t.label;
+    }
+  });
+  return map;
+}
+
+/* Normalizes an annotation to [attributeLabel, valueLabel]:
+   v2 nests controlled_attribute/controlled_value; v1 uses concatenated_attr_labels
+   or the numeric concatenated_attr_val "attrId|valueId" (resolved via termMap). */
+function annotationPair(a, termMap) {
   if (!a) return null;
-  if (Array.isArray(a.concatenated_attr_labels) && a.concatenated_attr_labels.length >= 2) {
-    return [String(a.concatenated_attr_labels[0]), a.concatenated_attr_labels.slice(1).map(String).join(' / ')];
+  termMap = termMap || { attrs: {}, vals: {}, pairs: {} };
+  var attrLabel, valLabel;
+  if (a.controlled_attribute || a.controlled_value) {
+    var ca = a.controlled_attribute || {}, cv = a.controlled_value || {};
+    var pair = (ca.id != null && cv.id != null) ? termMap.pairs[ca.id + '|' + cv.id] : null;
+    attrLabel = ca.label || (pair && pair[0]) || termMap.attrs[ca.id] || (ca.id != null ? 'attr ' + ca.id : null);
+    valLabel = cv.label || (pair && pair[1]) || termMap.vals[cv.id] || (cv.id != null ? 'value ' + cv.id : '');
+  } else if (Array.isArray(a.concatenated_attr_labels) && a.concatenated_attr_labels.length >= 2) {
+    attrLabel = String(a.concatenated_attr_labels[0]);
+    valLabel = a.concatenated_attr_labels.slice(1).map(String).join(' / ');
+  } else {
+    var attrId = a.controlled_attribute_id, valId = a.controlled_value_id;
+    var raw = a.concatenated_attr_val;
+    if (raw && String(raw).indexOf('|') !== -1) {
+      var parts = String(raw).split('|');
+      if (attrId == null) attrId = parts[0];
+      if (valId == null) valId = parts[1];
+    }
+    var pair2 = (attrId != null && valId != null) ? termMap.pairs[attrId + '|' + valId] : null;
+    attrLabel = (pair2 && pair2[0]) || termMap.attrs[attrId] || (attrId != null ? 'attr ' + attrId : null);
+    valLabel = (pair2 && pair2[1]) || termMap.vals[valId] || (valId != null ? 'value ' + valId : '');
   }
-  var attr = a.controlled_attribute && a.controlled_attribute.label;
-  var val = a.controlled_value && a.controlled_value.label;
-  if (attr) return [String(attr), val ? String(val) : ''];
-  return null;
+  if (!attrLabel) return null;
+  return [String(attrLabel), valLabel ? String(valLabel) : ''];
 }
 
 /* Flattens one observation into a row object keyed by column name.
-   `annotationCols` is a Set that collects every annotation attribute seen (mutated). */
-function flattenObservation(o, annotationCols) {
+   `annotationCols` is a Set that collects every annotation attribute seen (mutated).
+   Adds a human-readable `annotations` column ("Label: Value; …") plus per-attribute
+   columns, and keeps the untouched API JSON in `annotations_raw`. */
+function flattenObservation(o, annotationCols, termMap) {
   var row = {};
   FIXED_COLUMNS.forEach(function (pair) {
     var v = pair[1](o);
     row[pair[0]] = v === null || v === undefined ? '' : v;
   });
   var byAttr = {};
+  var readable = [];
   (o.annotations || []).forEach(function (a) {
-    var p = annotationPair(a);
+    var p = annotationPair(a, termMap);
     if (!p) return;
     var col = 'annotation: ' + p[0];
     annotationCols.add(col);
     if (!byAttr[col]) byAttr[col] = [];
     if (p[1] && byAttr[col].indexOf(p[1]) === -1) byAttr[col].push(p[1]);
+    readable.push(p[1] ? p[0] + ': ' + p[1] : p[0]);
   });
+  row.annotations = readable.join('; ');
   Object.keys(byAttr).forEach(function (col) { row[col] = byAttr[col].join('; '); });
   row.annotations_raw = JSON.stringify(o.annotations || []);
   return row;
@@ -303,6 +357,7 @@ function init() {
 
   function buildCsv() {
     var columns = FIXED_COLUMNS.map(function (c) { return c[0]; })
+      .concat(['annotations'])
       .concat(Array.from(annotationCols).sort())
       .concat(['annotations_raw']);
     csvText = '﻿' + toCsv(allRows, columns); /* BOM (U+FEFF) so Excel opens the CSV as UTF-8 */
@@ -360,6 +415,17 @@ function init() {
       return;
     }
 
+    var termMap = { attrs: {}, vals: {}, pairs: {} };
+    try {
+      log('GET controlled terms (annotation code lookup)');
+      var terms = await fetchJsonWithRetry(CONTROLLED_TERMS_URL, log);
+      termMap = buildTermMap(terms.results || []);
+      log('Loaded ' + Object.keys(termMap.attrs).length + ' annotation attributes, ' +
+          Object.keys(termMap.vals).length + ' values.');
+    } catch (e) {
+      log('Could not load controlled terms (' + e.message + ') — annotation codes stay numeric.', true);
+    }
+
     var page = 1;
     var total = 0;
     try {
@@ -377,7 +443,7 @@ function init() {
           if (total === 0) log('Query matches 0 observations.');
         }
         var results = data.results || [];
-        results.forEach(function (o) { allRows.push(flattenObservation(o, annotationCols)); });
+        results.forEach(function (o) { allRows.push(flattenObservation(o, annotationCols, termMap)); });
         setProgress(allRows.length, Math.min(total, API_RESULT_CAP));
         if (results.length === 0 || allRows.length >= total || allRows.length >= API_RESULT_CAP) break;
         page++;
