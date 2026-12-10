@@ -54,7 +54,8 @@
       { path: 'Tools/CNC-data-overview.html', label: 'CNC data overview', desc: 'Quick overview of the City Nature Challenge data.' }
     ]},
     { label: 'Other', tools: [
-      { path: 'Tools/places.html', label: 'Place search', desc: 'Search iNaturalist places (testing tool).' }
+      { path: 'Tools/places.html', label: 'Place search', desc: 'Search iNaturalist places (testing tool).' },
+      { path: 'Tools/observations-csv.html', label: 'Observations CSV export', desc: 'Download observations for any iNaturalist API query as CSV, including annotations, with rate-limit-safe pagination.' }
     ]},
     { label: 'Resources', tools: [
       { path: 'pages/links.html', label: 'Useful links', desc: 'Collection of useful links.' }
@@ -79,6 +80,7 @@
     'Tools/location_histogram.html': ['body>h1'],
     'Tools/lux-last-week-users.html': ['body>h1'],
     'Tools/new-taxa-user.html': ['.top-menu', 'body>h2'],
+    'Tools/observations-csv.html': ['main>.top-menu', 'main>h1'],
     'Tools/places.html': ['.top-menu', 'body>h1'],
     'Tools/species-yearly-histogram.html': ['.top-menu', 'body>h1'],
     'Tools/top-users-lux.html': ['.top-menu', 'body>h1'],

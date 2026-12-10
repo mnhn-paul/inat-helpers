@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Observations CSV export — iNaturalist</title>
+<meta name="description" content="Download iNaturalist observations for any API query as a CSV file, including the annotations that the standard export does not expose.">
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script src="../assets/nav.js"></script>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px;background:var(--bg);color:var(--fg)}
+  main{max-width:960px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{margin:0 0 18px;color:var(--mut);font-size:.92rem;line-height:1.45}
+  label.lbl{display:block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:16px 0 6px}
+  textarea{width:100%;min-height:74px;padding:9px 11px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--card);color:var(--fg);font:13px var(--mono);resize:vertical}
+  input[type=text],select{padding:8px 10px;border:1px solid var(--bd);border-radius:var(--radius-sm);background:var(--card);color:var(--fg);font:inherit}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+  .row .field{display:flex;flex-direction:column;gap:6px}
+  .row .field.grow{flex:1;min-width:260px}
+  button{cursor:pointer;padding:9px 16px;border:1px solid var(--ac);border-radius:var(--radius-sm);background:var(--ac);color:var(--on-ac);font:inherit;font-weight:700}
+  button:hover{background:var(--ac-h);border-color:var(--ac-h)}
+  button.secondary{background:transparent;color:var(--ac);border-color:var(--bd)}
+  button.secondary:hover{border-color:var(--ac);color:var(--ac-h);background:var(--ac2)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  #progress-wrap{margin-top:18px;display:none}
+  #progress-bar{height:10px;background:var(--soft);border:1px solid var(--bd);border-radius:var(--radius-sm);overflow:hidden}
+  #progress-fill{height:100%;width:0%;background:var(--ac);transition:width .2s}
+  #progress-text{margin-top:6px;font-size:.85rem;color:var(--mut)}
+  #log{margin-top:12px;max-height:160px;overflow-y:auto;background:var(--soft);border:1px solid var(--bd);border-radius:var(--radius-sm);padding:8px 10px;font:12px var(--mono);display:none;white-space:pre-wrap}
+  #log .err{color:var(--err)}
+  #summary{margin-top:14px;font-size:.9rem;display:none}
+  #summary .cols{color:var(--mut);font-size:.82rem;margin-top:4px}
+  #preview-wrap{margin-top:16px;display:none;overflow-x:auto;border:1px solid var(--bd);border-radius:var(--radius-sm)}
+  #preview{border-collapse:collapse;font-size:.78rem;min-width:100%}
+  #preview th,#preview td{border:1px solid var(--bd);padding:5px 8px;text-align:left;vertical-align:top;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #preview th{background:var(--ac2);position:sticky;top:0}
+  .note{margin-top:18px;font-size:.82rem;color:var(--mut);line-height:1.5;border-top:1px solid var(--bd);padding-top:12px}
+  code{font-family:var(--mono);background:var(--soft);padding:1px 5px;border-radius:var(--radius-sm)}
+</style>
+</head>
+<body>
+<main>
+  <div class="top-menu"><a href="../index.html">← Back to Home</a></div>
+  <h1>Observations CSV export</h1>
+  <p class="sub">Paste an iNaturalist observations query (the parameter string from the API or from an
+  iNaturalist search URL). All matching observations are downloaded page by page and exported as a CSV
+  that <strong>includes the annotations</strong> — as one column per annotated attribute plus the raw
+  annotation JSON — which the standard iNaturalist export does not provide.</p>
+
+  <label class="lbl" for="query">API query parameters</label>
+  <textarea id="query" spellcheck="false">quality_grade=any&identifications=any&place_id=8147&taxon_id=20978&verifiable=true&spam=false</textarea>
+
+  <div class="row" style="margin-top:14px">
+    <div class="field">
+      <label class="lbl" for="api-version" style="margin:0">API</label>
+      <select id="api-version">
+        <option value="v1" selected>v1 /observations</option>
+        <option value="v2">v2 /observations</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="lbl" for="per-page" style="margin:0">Records per page</label>
+      <select id="per-page">
+        <option value="200" selected>200 (max)</option>
+        <option value="100">100</option>
+        <option value="50">50</option>
+      </select>
+    </div>
+    <div class="field grow">
+      <button id="fetch-btn">Fetch observations</button>
+      <button id="download-btn" class="secondary" disabled>Download CSV</button>
+      <button id="cancel-btn" class="secondary" style="display:none">Cancel</button>
+    </div>
+  </div>
+
+  <div id="progress-wrap">
+    <div id="progress-bar"><div id="progress-fill"></div></div>
+    <div id="progress-text"></div>
+  </div>
+  <div id="log"></div>
+
+  <div id="summary"></div>
+  <div id="preview-wrap"><table id="preview"></table></div>
+
+  <p class="note">
+    Requests are spaced at least 1&nbsp;second apart (≈60&nbsp;req/min, within the anonymous iNaturalist API
+    limit); <code>429</code> responses are retried honoring the <code>Retry-After</code> header with
+    exponential backoff, so a ~5,000-record query (25 pages of 200) usually completes in under a minute.
+    The observations API serves at most 10,000 results per query — if your query reports more, narrow it
+    (e.g. split by year with <code>d1</code>/<code>d2</code>). Pagination defaults to
+    <code>order=asc&amp;order_by=id</code> for stable paging unless your query sets its own ordering.
+    The CSV is UTF-8 with a BOM (Excel-friendly) and RFC&nbsp;4180 quoting.
+  </p>
+</main>
+
+<script>
+'use strict';
+
+/* ---------- configuration ---------- */
+var API_BASE = {
+  v1: 'https://api.inaturalist.org/v1/observations',
+  v2: 'https://api.inaturalist.org/v2/observations'
+};
+var MIN_REQUEST_INTERVAL_MS = 1000;  /* ~60 req/min, the recommended anonymous pace */
+var MAX_RETRIES = 8;
+var API_RESULT_CAP = 10000;          /* /observations paginates at most 10,000 results */
+
+/* fixed CSV columns: [column header, extractor] — annotation columns are added dynamically */
+var FIXED_COLUMNS = [
+  ['id',                  function (o) { return o.id; }],
+  ['uuid',                function (o) { return o.uuid; }],
+  ['observed_on',         function (o) { return o.observed_on; }],
+  ['time_observed_at',    function (o) { return o.time_observed_at; }],
+  ['created_at',          function (o) { return o.created_at; }],
+  ['updated_at',          function (o) { return o.updated_at; }],
+  ['quality_grade',       function (o) { return o.quality_grade; }],
+  ['verifiable',          function (o) { return o.verifiable; }],
+  ['geoprivacy',          function (o) { return o.geoprivacy; }],
+  ['positional_accuracy', function (o) { return o.positional_accuracy; }],
+  ['latitude',            function (o) { return coords(o)[0]; }],
+  ['longitude',           function (o) { return coords(o)[1]; }],
+  ['place_guess',         function (o) { return o.place_guess; }],
+  ['species_guess',       function (o) { return o.species_guess; }],
+  ['taxon_id',            function (o) { return o.taxon ? o.taxon.id : o.taxon_id; }],
+  ['taxon_name',          function (o) { return o.taxon ? o.taxon.name : ''; }],
+  ['taxon_common_name',   function (o) { return o.taxon ? o.taxon.preferred_common_name : ''; }],
+  ['taxon_rank',          function (o) { return o.taxon ? o.taxon.rank : ''; }],
+  ['iconic_taxon_name',   function (o) { return o.taxon ? o.taxon.iconic_taxon_name : ''; }],
+  ['community_taxon_id',  function (o) { return o.community_taxon ? o.community_taxon.id : o.community_taxon_id; }],
+  ['description',         function (o) { return o.description; }],
+  ['tags',                function (o) { return (o.tags || []).map(function (t) { return typeof t === 'string' ? t : t.name; }).filter(Boolean).join('; '); }],
+  ['captive',             function (o) { return o.captive; }],
+  ['user_id',             function (o) { return o.user ? o.user.id : o.user_id; }],
+  ['user_login',          function (o) { return o.user ? o.user.login : o.user_login; }],
+  ['photos_count',        function (o) { return (o.photos || []).length; }],
+  ['photo_url',           function (o) { var p = (o.photos || [])[0]; return p && p.url ? String(p.url).replace('/square.', '/medium.') : ''; }],
+  ['url',                 function (o) { return o.url; }]
+];
+
+/* ---------- pure helpers (also exercised by tests) ---------- */
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+/* Accepts a raw query string ("a=1&b=2"), a "?a=1" string, or a full URL; returns
+   clean URLSearchParams without page/per_page (those are managed by the pager). */
+function parseQuery(raw) {
+  var s = String(raw || '').trim();
+  if (!s) throw new Error('Paste a query string first.');
+  if (/^https?:\/\//i.test(s)) {
+    var u = new URL(s);
+    s = u.search.replace(/^\?/, '');
+  }
+  s = s.replace(/^\?/, '').trim();
+  if (!s) throw new Error('No query parameters found in the pasted text.');
+  var params = new URLSearchParams(s);
+  params.delete('page');
+  params.delete('per_page');
+  return params;
+}
+
+function buildPageUrl(base, params, page, perPage) {
+  var p = new URLSearchParams(params.toString());
+  p.set('per_page', String(perPage));
+  p.set('page', String(page));
+  if (!p.has('order_by')) { p.set('order', 'asc'); p.set('order_by', 'id'); } /* stable deep pagination */
+  return base + '?' + p.toString();
+}
+
+function coords(o) {
+  if (o.geojson && Array.isArray(o.geojson.coordinates) && o.geojson.coordinates.length === 2) {
+    return [o.geojson.coordinates[1], o.geojson.coordinates[0]]; /* GeoJSON is [lon, lat] */
+  }
+  if (typeof o.location === 'string') {
+    var parts = o.location.split(',');
+    if (parts.length === 2) return [parts[0].trim(), parts[1].trim()];
+  }
+  return ['', ''];
+}
+
+/* Normalizes an annotation to [attributeLabel, valueLabel] for both API versions:
+   v1 uses concatenated_attr_labels, v2 nests controlled_attribute/controlled_value. */
+function annotationPair(a) {
+  if (!a) return null;
+  if (Array.isArray(a.concatenated_attr_labels) && a.concatenated_attr_labels.length >= 2) {
+    return [String(a.concatenated_attr_labels[0]), a.concatenated_attr_labels.slice(1).map(String).join(' / ')];
+  }
+  var attr = a.controlled_attribute && a.controlled_attribute.label;
+  var val = a.controlled_value && a.controlled_value.label;
+  if (attr) return [String(attr), val ? String(val) : ''];
+  return null;
+}
+
+/* Flattens one observation into a row object keyed by column name.
+   `annotationCols` is a Set that collects every annotation attribute seen (mutated). */
+function flattenObservation(o, annotationCols) {
+  var row = {};
+  FIXED_COLUMNS.forEach(function (pair) {
+    var v = pair[1](o);
+    row[pair[0]] = v === null || v === undefined ? '' : v;
+  });
+  var byAttr = {};
+  (o.annotations || []).forEach(function (a) {
+    var p = annotationPair(a);
+    if (!p) return;
+    var col = 'annotation: ' + p[0];
+    annotationCols.add(col);
+    if (!byAttr[col]) byAttr[col] = [];
+    if (p[1] && byAttr[col].indexOf(p[1]) === -1) byAttr[col].push(p[1]);
+  });
+  Object.keys(byAttr).forEach(function (col) { row[col] = byAttr[col].join('; '); });
+  row.annotations_raw = JSON.stringify(o.annotations || []);
+  return row;
+}
+
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  var s = String(v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function toCsv(rows, columns) {
+  var lines = [columns.map(csvCell).join(',')];
+  rows.forEach(function (r) {
+    lines.push(columns.map(function (c) { return csvCell(r[c]); }).join(','));
+  });
+  return lines.join('\r\n') + '\r\n';
+}
+
+/* ---------- rate-limit-aware fetching ---------- */
+
+var lastFetchAt = 0;
+var cancelled = false;
+
+function fetchJsonWithRetry(url, log) {
+  var attempt = 0;
+  function loop() {
+    if (cancelled) return Promise.reject(new Error('cancelled'));
+    var wait = MIN_REQUEST_INTERVAL_MS - (Date.now() - lastFetchAt);
+    var before = wait > 0 ? sleep(wait) : Promise.resolve();
+    return before.then(function () {
+      lastFetchAt = Date.now();
+      return fetch(url).then(function (res) {
+        if (res.ok) return res.json();
+        if (res.status === 429 || res.status >= 500) {
+          if (attempt >= MAX_RETRIES) throw new Error('HTTP ' + res.status + ' after ' + (attempt + 1) + ' attempts: ' + url);
+          var waitMs;
+          var ra = res.headers.get('Retry-After');
+          if (res.status === 429 && ra !== null && !isNaN(Number(ra))) waitMs = Math.min(Number(ra) * 1000, 120000);
+          else waitMs = Math.min(1000 * Math.pow(2, attempt), 30000);
+          attempt++;
+          if (log) log('HTTP ' + res.status + ' — waiting ' + Math.round(waitMs / 1000) + 's (retry ' + attempt + '/' + MAX_RETRIES + ')');
+          return sleep(waitMs).then(loop);
+        }
+        throw new Error('HTTP ' + res.status + ' ' + res.statusText + ': ' + url);
+      });
+    });
+  }
+  return loop();
+}
+
+/* ---------- page wiring (browser only) ---------- */
+
+function init() {
+  var qEl = document.getElementById('query');
+  var versionEl = document.getElementById('api-version');
+  var perPageEl = document.getElementById('per-page');
+  var fetchBtn = document.getElementById('fetch-btn');
+  var downloadBtn = document.getElementById('download-btn');
+  var cancelBtn = document.getElementById('cancel-btn');
+  var progressWrap = document.getElementById('progress-wrap');
+  var progressFill = document.getElementById('progress-fill');
+  var progressText = document.getElementById('progress-text');
+  var logEl = document.getElementById('log');
+  var summaryEl = document.getElementById('summary');
+  var previewWrap = document.getElementById('preview-wrap');
+  var previewEl = document.getElementById('preview');
+
+  var allRows = [];
+  var annotationCols = new Set();
+  var csvText = null;
+  var csvUrl = null;
+  var startedAt = 0;
+
+  function log(msg, isErr) {
+    logEl.style.display = 'block';
+    var line = document.createElement('div');
+    if (isErr) line.className = 'err';
+    line.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setProgress(done, total) {
+    progressWrap.style.display = 'block';
+    var pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+    progressFill.style.width = pct + '%';
+    var secs = Math.round((Date.now() - startedAt) / 1000);
+    progressText.textContent = done + ' / ' + (total > 0 ? total : '…') + ' records (' + pct + '%) — ' + secs + 's elapsed';
+  }
+
+  function buildCsv() {
+    var columns = FIXED_COLUMNS.map(function (c) { return c[0]; })
+      .concat(Array.from(annotationCols).sort())
+      .concat(['annotations_raw']);
+    csvText = '﻿' + toCsv(allRows, columns); /* BOM (U+FEFF) so Excel opens the CSV as UTF-8 */
+    var blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
+    if (csvUrl) URL.revokeObjectURL(csvUrl);
+    csvUrl = URL.createObjectURL(blob);
+    downloadBtn.disabled = false;
+    summaryEl.style.display = 'block';
+    summaryEl.innerHTML = '<strong>' + allRows.length + ' observations</strong> ready — ' +
+      columns.length + ' columns (' + annotationCols.size + ' annotation columns).';
+    var cols = document.createElement('div');
+    cols.className = 'cols';
+    cols.textContent = 'Columns: ' + columns.join(', ');
+    summaryEl.appendChild(cols);
+    renderPreview(columns);
+  }
+
+  function renderPreview(columns) {
+    var head = '<tr>' + columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>';
+    var body = allRows.slice(0, 5).map(function (r) {
+      return '<tr>' + columns.map(function (c) { return '<td>' + esc(r[c]) + '</td>'; }).join('') + '</tr>';
+    }).join('');
+    previewEl.innerHTML = head + body;
+    previewWrap.style.display = 'block';
+  }
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  async function run() {
+    cancelled = false;
+    allRows = [];
+    annotationCols = new Set();
+    csvText = null;
+    fetchBtn.disabled = true;
+    downloadBtn.disabled = true;
+    cancelBtn.style.display = '';
+    logEl.innerHTML = '';
+    summaryEl.style.display = 'none';
+    previewWrap.style.display = 'none';
+    startedAt = Date.now();
+
+    var params, base, perPage;
+    try {
+      params = parseQuery(qEl.value);
+      base = API_BASE[versionEl.value] || API_BASE.v1;
+      perPage = parseInt(perPageEl.value, 10) || 200;
+    } catch (e) {
+      log(e.message, true);
+      fetchBtn.disabled = false;
+      cancelBtn.style.display = 'none';
+      return;
+    }
+
+    var page = 1;
+    var total = 0;
+    try {
+      while (true) {
+        if (cancelled) throw new Error('cancelled');
+        var url = buildPageUrl(base, params, page, perPage);
+        log('GET page ' + page + ' (' + perPage + '/page)');
+        var data = await fetchJsonWithRetry(url, log);
+        if (page === 1) {
+          total = data.total_results || 0;
+          if (total > API_RESULT_CAP) {
+            log('Query reports ' + total + ' results, but the API only serves the first ' +
+                API_RESULT_CAP + '. Narrow the query (e.g. by year) to get everything.', true);
+          }
+          if (total === 0) log('Query matches 0 observations.');
+        }
+        var results = data.results || [];
+        results.forEach(function (o) { allRows.push(flattenObservation(o, annotationCols)); });
+        setProgress(allRows.length, Math.min(total, API_RESULT_CAP));
+        if (results.length === 0 || allRows.length >= total || allRows.length >= API_RESULT_CAP) break;
+        page++;
+      }
+      log('Done — ' + allRows.length + ' observations fetched.');
+      buildCsv();
+    } catch (e) {
+      if (e.message === 'cancelled') log('Cancelled by user after ' + allRows.length + ' records.', true);
+      else log(e.message, true);
+      if (allRows.length > 0) { log('Building CSV from the ' + allRows.length + ' records fetched so far.'); buildCsv(); }
+    } finally {
+      fetchBtn.disabled = false;
+      cancelBtn.style.display = 'none';
+    }
+  }
+
+  fetchBtn.addEventListener('click', run);
+  cancelBtn.addEventListener('click', function () { cancelled = true; });
+  downloadBtn.addEventListener('click', function () {
+    if (!csvUrl) return;
+    var stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    var a = document.createElement('a');
+    a.href = csvUrl;
+    a.download = 'inat-observations-' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+}
+
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('DOMContentLoaded', init);
+}
+</script>
+</body>
+</html>
