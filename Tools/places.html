@@ -1,58 +1,463 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>iNaturalist Place Search</title>
-    <link rel="stylesheet" href="../assets/theme.css">
-    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
-    <script src="../assets/nav.js"></script>
-    <link rel="stylesheet" href="../assets/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Places &amp; locations — iNaturalist tools</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tools.css">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script src="../assets/nav.js"></script>
+<script src="../assets/inat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+<style>
+  .place-card{background:var(--card);border:1px solid var(--bd);padding:12px 14px;margin-bottom:10px}
+  .place-card h3{margin:0 0 4px;font-size:15px}
+  .place-card .meta{color:var(--mut);font-size:.85rem}
+  #loc-map{height:420px}
+  tr.flagged td{background:var(--warn2)}
+  .flag{color:var(--warn);font-weight:700}
+</style>
 </head>
 <body>
-    <div class="top-menu">
-        <a href="../index.html">← Back to Home</a>
+<div class="ih-wrap">
+  <h1>Places &amp; locations</h1>
+  <p class="ih-sub">Search iNaturalist places, or explore sets of Luxembourg locations (ZPIN protected areas, communes) with their iNaturalist observation statistics — overall, or filtered to one user.</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="search">Place search</button>
+    <button class="tab-btn" data-tab="locations">Locations explorer</button>
+  </div>
+
+  <!-- ================= Place search ================= -->
+  <section class="tab-panel active" id="tab-search">
+    <div class="controls">
+      <div class="field grow">
+        <label for="ps-input">Search iNaturalist places</label>
+        <input type="text" id="ps-input" placeholder="e.g. Luxembourg, Müllerthal, …" autocomplete="off">
+      </div>
+      <button class="btn" id="ps-btn">Search</button>
     </div>
-    
-    <h1>iNaturalist Place Search</h1>
-    <input type="text" id="searchInput" placeholder="Search for a place...">
-    <button onclick="searchPlaces()">Search</button>
-    <div id="results"></div>
+    <div class="ih-status" id="ps-status"></div>
+    <div id="ps-results"></div>
+  </section>
 
-    <script>
-        async function searchPlaces() {
-            const query = document.getElementById('searchInput').value;
-            const apiUrl = `https://api.inaturalist.org/v2/places?q=${query}`;
+  <!-- ================= Locations explorer ================= -->
+  <section class="tab-panel" id="tab-locations">
+    <div class="controls">
+      <div class="field">
+        <label for="loc-set">Location set (from Wikidata)</label>
+        <select id="loc-set">
+          <option value="zpin">ZPIN protected areas (Luxembourg)</option>
+          <option value="communes">Communes of Luxembourg</option>
+        </select>
+      </div>
+      <div class="field grow ac-wrap">
+        <label for="loc-user">User filter (optional — empty = all users)</label>
+        <input type="text" id="loc-user" placeholder="Start typing a username…" autocomplete="off">
+        <div class="ac" id="loc-user-ac"></div>
+      </div>
+      <div class="field"><label>&nbsp;</label><label class="small"><input type="checkbox" id="loc-species" checked> Also fetch species counts</label></div>
+      <button class="btn" id="loc-load">Load locations</button>
+    </div>
+    <div class="controls">
+      <div class="field"><label for="loc-min">Min obs</label><input type="number" id="loc-min" value="0"></div>
+      <div class="field"><label for="loc-max">Max obs</label><input type="number" id="loc-max" value="100000"></div>
+      <div class="field"><label for="loc-prio">Min priority (user only)</label><input type="number" id="loc-prio" value="0"></div>
+      <button class="btn ghost" id="loc-filter">Apply filters</button>
+      <div class="field" id="loc-overlay-wrap" style="display:none"><label>&nbsp;</label><label class="small"><input type="checkbox" id="loc-zpin-overlay"> Official ZPIN boundaries (Geoportail)</label></div>
+    </div>
+    <div class="ih-status" id="loc-status">Pick a location set and press “Load locations”.</div>
+    <div id="loc-mapkeys"></div>
+    <div id="loc-map" class="map-box"></div>
+    <div class="chart-box"><canvas id="loc-chart"></canvas></div>
+    <div class="ih-table-wrap" style="margin-top:14px">
+      <table class="ih-table" id="loc-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</div>
 
-            try {
-                const response = await fetch(apiUrl);
-                const data = await response.json();
-                displayResults(data.results);
-            } catch (error) {
-                console.error('Error fetching data:', error);
-            }
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+(function () {
+  'use strict';
+  var INat = window.INat;
+  INat.initTabs();
+  var hooks = window.INatTabHooks = window.INatTabHooks || {};
+
+  /* ================= Place search (v2 /places?q=) ================= */
+  var psInput = document.getElementById('ps-input');
+  var psStatus = document.getElementById('ps-status');
+
+  async function runPlaceSearch() {
+    var q = psInput.value.trim();
+    if (!q) { INat.setStatus(psStatus, 'Type a place name first.', 'err'); return; }
+    INat.setStatus(psStatus, 'Searching…');
+    document.getElementById('ps-results').innerHTML = '';
+    try {
+      var data = await INat.searchPlaces(q, 25);
+      var results = data.results || [];
+      INat.setStatus(psStatus, results.length + ' of ' + INat.fmt(data.total_results) + ' places found.', 'ok');
+      var box = document.getElementById('ps-results');
+      results.forEach(function (p) {
+        box.appendChild(INat.el(
+          '<div class="place-card"><h3>' + INat.esc(p.display_name || p.name) + '</h3>' +
+          '<div class="meta">ID ' + p.id +
+          (p.place_type != null ? ' · type ' + p.place_type : '') +
+          (p.admin_level != null ? ' · admin level ' + p.admin_level : '') +
+          (p.location ? ' · ' + INat.esc(p.location) : '') + '</div>' +
+          '<div class="small"><a href="https://inaturalist.lu/places/' + p.id + '" target="_blank" rel="noopener">Open on iNaturalist.lu</a>' +
+          ' · <a href="https://inaturalist.lu/observations?place_id=' + p.id + '" target="_blank" rel="noopener">Observations here</a></div></div>'
+        ));
+      });
+    } catch (e) {
+      INat.setStatus(psStatus, 'Search failed: ' + e.message, 'err');
+    }
+  }
+  document.getElementById('ps-btn').addEventListener('click', runPlaceSearch);
+  psInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') runPlaceSearch(); });
+
+  /* ================================================================
+     Locations explorer — shared engine for location sets (ZPIN zones,
+     communes, …). Renders locations from Wikidata immediately, then
+     streams iNat stats in with parallel workers, updating map markers
+     and table rows as each result arrives. Optional user filter.
+     ================================================================ */
+  (function () {
+    var kind = 'zpin';
+    var locations = [];
+    var byId = {};
+    var rowEls = {};      // wikidataID -> <tr>
+    var markerMap = {};   // wikidataID -> L.CircleMarker
+    var selectedUser = null;
+    var map = null, chart = null;
+    var chartTimer = null;
+    var zpinOverlay = null;
+    var runId = 0;
+    var statusEl = document.getElementById('loc-status');
+
+    INat.userPicker(document.getElementById('loc-user'), document.getElementById('loc-user-ac'), function (u) {
+      selectedUser = u;
+      INat.setStatus(statusEl, 'User filter: @' + u.login + ' — reload to apply.', 'ok');
+    });
+
+    document.getElementById('loc-set').addEventListener('change', function () {
+      kind = this.value;
+      document.getElementById('loc-overlay-wrap').style.display = kind === 'zpin' ? 'flex' : 'none';
+      // sensible default for the heavier commune set
+      document.getElementById('loc-species').checked = kind === 'zpin';
+    });
+
+    INat.mapKeyPanel(document.getElementById('loc-mapkeys'));
+
+    function ensureMap() {
+      if (map) { setTimeout(function () { map.invalidateSize(); }, 60); return; }
+      map = L.map('loc-map').setView([49.75, 6.1], 9);
+      var overlays = {};
+      zpinOverlay = INat.geoportailWms('804'); // "ZPIN déclarées"
+      overlays['ZPIN boundaries (Geoportail)'] = zpinOverlay;
+      INat.addBaseMaps(map, { lux: true, overlays: overlays });
+      document.getElementById('loc-zpin-overlay').addEventListener('change', function () {
+        if (!map) return;
+        if (this.checked) zpinOverlay.addTo(map); else map.removeLayer(zpinOverlay);
+      });
+    }
+    hooks.locations = function () {
+      ensureMap();
+      if (locations.length) { renderMarkers(); renderChart(); }
+    };
+
+    /* ---------- Wikidata ---------- */
+    async function fetchSet() {
+      var sparql;
+      if (kind === 'zpin') {
+        sparql = 'SELECT ?zone ?zoneLabel ?inatID ?coord WHERE {' +
+          ' ?zone wdt:P31 wd:Q80797879.' +
+          ' OPTIONAL { ?zone wdt:P7471 ?inatID. }' +
+          ' OPTIONAL { ?zone wdt:P625 ?coord. }' +
+          ' OPTIONAL { ?zone wdt:P1448 ?zoneLabel. }' +
+          ' SERVICE wikibase:label { bd:serviceParam wikibase:language "en,fr,de". } }';
+      } else {
+        sparql = 'SELECT ?commune ?communeLabel ?area ?population ?inatId ?coord WHERE {' +
+          ' ?commune wdt:P31 wd:Q2919801; wdt:P17 wd:Q32.' +
+          ' OPTIONAL { ?commune wdt:P2046 ?area. }' +
+          ' OPTIONAL { ?commune wdt:P1082 ?population. }' +
+          ' OPTIONAL { ?commune wdt:P7471 ?inatId. }' +
+          ' OPTIONAL { ?commune wdt:P625 ?coord. }' +
+          ' FILTER NOT EXISTS { ?commune wdt:P576 ?dissolved. }' +
+          ' SERVICE wikibase:label { bd:serviceParam wikibase:language "en,fr,de". } } ORDER BY ?communeLabel';
+      }
+      var res = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), {
+        headers: { 'Accept': 'application/sparql-results+json' }
+      });
+      if (!res.ok) throw new Error('Wikidata HTTP ' + res.status);
+      var data = await res.json();
+      var seen = new Set();
+      return data.results.bindings.map(function (b) {
+        var id = (b.zone || b.commune).value;
+        var name = (b.zoneLabel || b.communeLabel || {}).value || id.split('/').pop();
+        var lat = null, lon = null;
+        if (b.coord) {
+          var parts = b.coord.value.replace('Point(', '').replace(')', '').split(' ').map(Number);
+          lon = parts[0]; lat = parts[1];
         }
+        return {
+          wikidataID: id.split('/').pop(),
+          name: name,
+          inatID: (b.inatID || b.inatId || {}).value || null,
+          lat: lat, lon: lon,
+          areaHa: b.area ? (parseFloat(b.area.value) / 10000).toFixed(1) : '',
+          population: (b.population || {}).value || ''
+        };
+      }).filter(function (x) { if (seen.has(x.wikidataID)) return false; seen.add(x.wikidataID); return true; });
+    }
 
-        function displayResults(places) {
-            const resultsDiv = document.getElementById('results');
-            resultsDiv.innerHTML = '';
-
-            if (places.length === 0) {
-                resultsDiv.innerHTML = '<p>No results found.</p>';
-                return;
-            }
-
-            places.forEach(place => {
-                const placeDiv = document.createElement('div');
-                placeDiv.className = 'place';
-                placeDiv.innerHTML = `
-                    <h2>${place.name}</h2>
-                    <p>ID: ${place.id}</p>
-                    <p>Place Type: ${place.place_type}</p>
-                `;
-                resultsDiv.appendChild(placeDiv);
-            });
+    /* ---------- iNat stats per location (one location per call) ---------- */
+    async function fetchStats(loc) {
+      if (!loc.inatID) { loc.issue = 'No iNat place ID on Wikidata'; return; }
+      try {
+        if (loc.lat == null || loc.lon == null) loc.issue = 'Missing coordinates';
+        var obs = await INat.observations({ place_id: loc.inatID, per_page: 0 });
+        loc.obs = obs.total_results || 0;
+        if (document.getElementById('loc-species').checked) {
+          var sp = await INat.speciesCounts({ place_id: loc.inatID, per_page: 1 });
+          loc.species = sp.total_results || 0;
         }
-    </script>
+        if (selectedUser) {
+          var uo = await INat.observations({ place_id: loc.inatID, user_id: selectedUser.login, per_page: 0 });
+          loc.userObs = uo.total_results || 0;
+          loc.priority = 100 - loc.userObs;
+        }
+      } catch (e) {
+        loc.issue = 'Data fetch error';
+      }
+    }
+
+    /* ---------- progressive load ---------- */
+    async function load() {
+      var myRun = ++runId;
+      ensureMap();
+      INat.setStatus(statusEl, 'Fetching location set from Wikidata…');
+      var fetched;
+      try {
+        fetched = await fetchSet();
+      } catch (e) {
+        INat.setStatus(statusEl, 'Wikidata fetch failed: ' + e.message, 'err');
+        return;
+      }
+      if (myRun !== runId) return;
+      locations = fetched;
+      byId = {}; rowEls = {}; markerMap = {};
+      locations.forEach(function (l) { byId[l.wikidataID] = l; });
+      var missing = locations.filter(function (l) { return !l.inatID; }).length;
+
+      // render everything we already know: table + neutral markers
+      renderTable();
+      renderMarkers();
+      renderChart();
+      INat.setStatus(statusEl, locations.length + ' locations found' +
+        (missing ? ' — ' + missing + ' flagged: no iNat place ID on Wikidata.' : '.') +
+        ' Fetching iNat stats…');
+
+      var withId = locations.filter(function (l) { return l.inatID; });
+      var idx = 0, done = 0;
+      async function worker() {
+        while (idx < withId.length && myRun === runId) {
+          var loc = withId[idx++];
+          await fetchStats(loc);
+          if (myRun !== runId) return;
+          done++;
+          updateRow(loc);
+          updateMarker(loc);
+          scheduleChart();
+          if (done % 5 === 0 || done === withId.length) {
+            INat.setStatus(statusEl, 'Stats ' + done + ' / ' + withId.length + ' loaded — map and table update live.');
+          }
+        }
+      }
+      // parallel workers; INat.apiGet spaces request starts at the 60 req/min limit
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      if (myRun !== runId) return;
+      renderTable();
+      renderChart();
+      INat.setStatus(statusEl, 'Done: ' + done + ' locations with iNat stats' +
+        (selectedUser ? ' for @' + selectedUser.login : ' (all users)') +
+        (missing ? ' — ' + missing + ' without iNat ID flagged' : ''), 'ok');
+    }
+
+    /* ---------- rendering ---------- */
+    function activeMetric(loc) { return selectedUser ? (loc.userObs || 0) : (loc.obs || 0); }
+
+    function bucketColor(v) {
+      if (v == null) return 'var(--mut)';
+      if (v <= 5) return 'var(--err)';
+      if (v <= 20) return 'var(--warn)';
+      if (v <= 50) return 'var(--sun)';
+      return 'var(--ac)';
+    }
+
+    function columns() {
+      var cols = [{ key: 'name', label: 'Name' }];
+      if (kind === 'communes') {
+        cols.push({ key: 'areaHa', label: 'Area (ha)', num: true });
+        cols.push({ key: 'population', label: 'Population', num: true });
+      }
+      cols.push({ key: 'inat', label: 'iNat place' });
+      cols.push({ key: 'obs', label: selectedUser ? 'Obs (all users)' : 'Observations', num: true });
+      if (document.getElementById('loc-species').checked) cols.push({ key: 'species', label: 'Species', num: true });
+      if (selectedUser) {
+        cols.push({ key: 'userObs', label: 'Obs by @' + selectedUser.login, num: true });
+        cols.push({ key: 'priority', label: 'Priority (100 − user obs)', num: true });
+      }
+      cols.push({ key: 'issue', label: 'Flags' });
+      return cols;
+    }
+
+    function cellHtml(loc, key) {
+      if (key === 'name') return '<a href="https://www.wikidata.org/wiki/' + INat.esc(loc.wikidataID) + '" target="_blank" rel="noopener">' + INat.esc(loc.name) + '</a>';
+      if (key === 'inat') return loc.inatID
+        ? '<a href="https://inaturalist.lu/places/' + loc.inatID + '" target="_blank" rel="noopener">' + loc.inatID + '</a> · <a href="https://inaturalist.lu/observations?place_id=' + loc.inatID + '" target="_blank" rel="noopener">obs</a>'
+        : '<span class="flag">missing on Wikidata</span>';
+      if (key === 'obs') return !loc.inatID ? '—' : (loc.obs == null ? '…' : '<a href="https://inaturalist.lu/observations?place_id=' + loc.inatID + '" target="_blank" rel="noopener">' + INat.fmt(loc.obs) + '</a>');
+      if (key === 'species') return loc.species == null ? (loc.inatID ? '…' : '—') : INat.fmt(loc.species);
+      if (key === 'userObs') return !loc.inatID ? '—' : (loc.userObs == null ? '…' : '<a href="https://inaturalist.lu/observations?place_id=' + loc.inatID + '&user_id=' + encodeURIComponent(selectedUser.login) + '" target="_blank" rel="noopener">' + INat.fmt(loc.userObs) + '</a>');
+      if (key === 'priority') return loc.priority != null ? loc.priority : (loc.inatID ? '…' : '—');
+      if (key === 'issue') return loc.issue ? '<span class="flag">' + INat.esc(loc.issue) + '</span>' : '';
+      return loc[key] != null ? INat.fmt(loc[key]) : (loc[key] || '');
+    }
+
+    function passesFilters(loc) {
+      if (!loc.inatID) return true; // always show flagged rows
+      var minObs = parseInt(document.getElementById('loc-min').value, 10) || 0;
+      var maxObs = parseInt(document.getElementById('loc-max').value, 10);
+      var minPrio = parseInt(document.getElementById('loc-prio').value, 10) || 0;
+      var m = activeMetric(loc);
+      if (loc.obs != null && (m < minObs || m > maxObs)) return false;
+      if (selectedUser && loc.priority != null && loc.priority < minPrio) return false;
+      return true;
+    }
+
+    function buildRow(loc) {
+      var cols = columns();
+      var tr = document.createElement('tr');
+      if (!loc.inatID || loc.issue) tr.className = 'flagged';
+      cols.forEach(function (c) {
+        var td = document.createElement('td');
+        if (c.num) td.className = 'num';
+        td.innerHTML = cellHtml(loc, c.key);
+        tr.appendChild(td);
+      });
+      tr.addEventListener('click', function () { highlight(loc); });
+      return tr;
+    }
+
+    function renderTable() {
+      var table = document.getElementById('loc-table');
+      var cols = columns();
+      var thead = table.querySelector('thead'), tbody = table.querySelector('tbody');
+      thead.innerHTML = ''; tbody.innerHTML = '';
+      rowEls = {};
+      var hr = document.createElement('tr');
+      cols.forEach(function (c, i) {
+        var th = document.createElement('th');
+        th.textContent = c.label;
+        if (c.num) { th.className = 'sortable'; th.dataset.column = i; }
+        hr.appendChild(th);
+      });
+      thead.appendChild(hr);
+      locations.forEach(function (loc) {
+        if (!passesFilters(loc)) return;
+        var tr = buildRow(loc);
+        rowEls[loc.wikidataID] = tr;
+        tbody.appendChild(tr);
+      });
+      var numCols = new Set();
+      cols.forEach(function (c, i) { if (c.num) numCols.add(i); });
+      INat.makeSortable(table, numCols);
+    }
+
+    function updateRow(loc) {
+      var old = rowEls[loc.wikidataID];
+      if (!old || !old.parentNode) { renderTable(); return; }
+      var tr = buildRow(loc);
+      old.parentNode.replaceChild(tr, old);
+      rowEls[loc.wikidataID] = tr;
+    }
+
+    function markerPopup(loc) {
+      return '<strong>' + INat.esc(loc.name) + '</strong><br>' +
+        (loc.obs == null ? 'Observations: loading…' : 'Observations: ' + INat.fmt(loc.obs)) +
+        (loc.species != null ? '<br>Species: ' + INat.fmt(loc.species) : '') +
+        (selectedUser ? '<br>@' + INat.esc(selectedUser.login) + ': ' + (loc.userObs == null ? '…' : INat.fmt(loc.userObs)) : '');
+    }
+
+    function renderMarkers() {
+      if (!map) return;
+      map.eachLayer(function (l) { if (l instanceof L.CircleMarker) map.removeLayer(l); });
+      markerMap = {};
+      var bounds = [];
+      locations.forEach(function (loc) {
+        if (loc.lat == null || loc.lon == null) return;
+        var v = loc.inatID ? activeMetric(loc) : null;
+        var m = L.circleMarker([loc.lat, loc.lon], {
+          radius: v == null ? 5 : Math.max(5, Math.sqrt(v)),
+          color: bucketColor(v), fillOpacity: 0.7, weight: 1
+        }).addTo(map);
+        m.bindPopup(markerPopup(loc));
+        markerMap[loc.wikidataID] = m;
+        bounds.push([loc.lat, loc.lon]);
+      });
+      if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
+    }
+
+    function updateMarker(loc) {
+      var m = markerMap[loc.wikidataID];
+      if (!map || !m || loc.lat == null) return;
+      var v = activeMetric(loc);
+      m.setStyle({ radius: Math.max(5, Math.sqrt(v || 0)), color: bucketColor(v) });
+      m.setPopupContent(markerPopup(loc));
+    }
+
+    function highlight(loc) {
+      Object.values(markerMap).forEach(function (m) { m.setStyle({ weight: 1 }); });
+      var m = markerMap[loc.wikidataID];
+      if (m) { m.setStyle({ weight: 3 }); m.openPopup(); map.panTo(m.getLatLng()); }
+    }
+
+    function scheduleChart() {
+      if (chartTimer) return;
+      chartTimer = setTimeout(function () { chartTimer = null; renderChart(); }, 1200);
+    }
+
+    function renderChart() {
+      var canvas = document.getElementById('loc-chart');
+      if (!canvas.offsetParent) return; // hidden tab — redrawn on activation
+      var counts = [0, 0, 0, 0], pending = 0;
+      locations.forEach(function (loc) {
+        if (!loc.inatID) return;
+        var v = activeMetric(loc);
+        if (v == null) { pending++; return; }
+        if (v <= 5) counts[0]++;
+        else if (v <= 20) counts[1]++;
+        else if (v <= 50) counts[2]++;
+        else counts[3]++;
+      });
+      if (chart) chart.destroy();
+      chart = new Chart(canvas, {
+        type: 'bar',
+        data: { labels: ['0–5', '6–20', '21–50', '51+'], datasets: [{ label: '# of locations', data: counts, backgroundColor: ['#E40134', '#F3968B', '#FFCD00', '#99CC99'] }] },
+        options: { responsive: true, plugins: { legend: { display: false }, title: { display: true, text: 'Locations by observation count' + (selectedUser ? ' (@' + selectedUser.login + ')' : ' (all users)') + (pending ? ' — ' + pending + ' still loading' : '') } } }
+      });
+    }
+
+    document.getElementById('loc-load').addEventListener('click', load);
+    document.getElementById('loc-filter').addEventListener('click', function () { renderTable(); });
+  })();
+})();
+</script>
 </body>
 </html>

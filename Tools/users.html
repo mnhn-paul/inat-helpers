@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>User tools — iNaturalist</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tools.css">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script src="../assets/nav.js"></script>
+<script src="../assets/inat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+<style>
+  .user-chip{display:inline-flex;align-items:center;gap:8px;background:var(--ac2);border:1px solid var(--bd);padding:6px 10px;margin:4px 6px 0 0}
+  .user-chip img{width:28px;height:28px;border-radius:50%}
+  .user-chip button{background:none;border:0;color:var(--err);cursor:pointer;font-size:15px;line-height:1}
+  #map-map{height:420px}
+  .hist{display:flex;height:60px;margin:8px 0;background:var(--soft);border:1px solid var(--bd)}
+  .hist .bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+  .hist .bar div{width:100%;background:var(--ac)}
+  .hist .bar.hl div{background:var(--sun)}
+  .tod-row{display:flex;align-items:center;gap:8px;margin:8px 0}
+  #map-tod{width:100%}
+</style>
+</head>
+<body>
+<div class="ih-wrap">
+  <h1>User tools</h1>
+  <p class="ih-sub">Tools that start from an iNaturalist user: first-time taxa, comparing two users, a day-by-day map of one user's observations, and yearly observation timelines per user and place.</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="newtaxa">New taxa for a user</button>
+    <button class="tab-btn" data-tab="compare">Compare two users</button>
+    <button class="tab-btn" data-tab="map">Map timeline</button>
+    <button class="tab-btn" data-tab="upt">User × place timeline</button>
+  </div>
+
+  <!-- ================= New taxa for a user ================= -->
+  <section class="tab-panel active" id="tab-newtaxa">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="nt-user">iNaturalist user</label>
+        <input type="text" id="nt-user" placeholder="Enter username…" autocomplete="off">
+        <div class="ac" id="nt-ac"></div>
+      </div>
+      <div class="field"><label for="nt-start">Start date</label><input type="date" id="nt-start"></div>
+      <div class="field"><label for="nt-end">End date</label><input type="date" id="nt-end"></div>
+      <div class="field"><label>&nbsp;</label>
+        <span class="row">
+          <button class="btn ghost small" data-nt-preset="today">Today</button>
+          <button class="btn ghost small" data-nt-preset="yesterday">Yesterday</button>
+          <button class="btn ghost small" data-nt-preset="last7">Last 7 days</button>
+          <button class="btn ghost small" data-nt-preset="month">This month</button>
+        </span>
+      </div>
+      <div class="field"><label>&nbsp;</label>
+        <label class="small"><input type="checkbox" id="nt-species" checked> Species-level and below</label>
+      </div>
+      <div class="field"><label>&nbsp;</label>
+        <label class="small"><input type="checkbox" id="nt-rg"> Research grade only</label>
+      </div>
+      <button class="btn" id="nt-run">Check observations</button>
+      <div class="field"><label>&nbsp;</label>
+        <label class="small"><input type="checkbox" id="nt-common"> Show common names</label>
+      </div>
+    </div>
+    <div class="ih-status" id="nt-status"></div>
+    <div id="nt-results"></div>
+  </section>
+
+  <!-- ================= Compare two users ================= -->
+  <section class="tab-panel" id="tab-compare">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="cmp-u1">User 1</label>
+        <input type="text" id="cmp-u1" placeholder="Enter username…" autocomplete="off">
+        <div class="ac" id="cmp-u1-ac"></div>
+      </div>
+      <div class="field grow ac-wrap">
+        <label for="cmp-u2">User 2</label>
+        <input type="text" id="cmp-u2" placeholder="Enter username…" autocomplete="off">
+        <div class="ac" id="cmp-u2-ac"></div>
+      </div>
+      <div class="field grow ac-wrap">
+        <label for="cmp-place">Place (optional)</label>
+        <input type="text" id="cmp-place" placeholder="Enter a place…" autocomplete="off">
+        <div class="ac" id="cmp-place-ac"></div>
+      </div>
+      <button class="btn ghost" id="cmp-lux">Grand-Duché de Luxembourg</button>
+      <button class="btn" id="cmp-run">Compare users</button>
+    </div>
+    <div id="cmp-chips"></div>
+    <div class="ih-status" id="cmp-status"></div>
+
+    <div id="cmp-global" style="display:none">
+      <h2 class="section-title">Global stats</h2>
+      <div class="ih-table-wrap"><table class="ih-table" id="cmp-global-table">
+        <thead><tr><th>Metric</th><th id="cmp-h1">User 1</th><th id="cmp-h2">User 2</th></tr></thead>
+        <tbody>
+          <tr><td>Observations</td><td id="cmp-obs1"></td><td id="cmp-obs2"></td></tr>
+          <tr><td>Species</td><td id="cmp-sp1"></td><td id="cmp-sp2"></td></tr>
+          <tr><td>Identifications</td><td id="cmp-id1"></td><td id="cmp-id2"></td></tr>
+          <tr><td>Joined</td><td id="cmp-join1"></td><td id="cmp-join2"></td></tr>
+          <tr><td>Site</td><td id="cmp-site1"></td><td id="cmp-site2"></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div id="cmp-local" style="display:none">
+      <h2 class="section-title">Species comparison <span class="muted small" id="cmp-local-scope"></span></h2>
+      <div class="ih-table-wrap"><table class="ih-table">
+        <thead><tr><th>Metric</th><th id="cmp-lh1">User 1</th><th id="cmp-lh2">User 2</th></tr></thead>
+        <tbody>
+          <tr><td>Total species observed</td><td id="cmp-lt1"></td><td id="cmp-lt2"></td></tr>
+          <tr><td>Only observed by user 1</td><td id="cmp-lo1"></td><td>—</td></tr>
+          <tr><td>Only observed by user 2</td><td>—</td><td id="cmp-lo2"></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ================= Map timeline ================= -->
+  <section class="tab-panel" id="tab-map">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="map-user">User</label>
+        <input type="text" id="map-user" placeholder="Search username…" autocomplete="off">
+        <div class="ac" id="map-user-ac"></div>
+      </div>
+      <div class="field"><label for="map-date">Date</label><input type="date" id="map-date"></div>
+      <button class="btn" id="map-fetch">Retrieve data</button>
+    </div>
+    <div id="map-chip" class="muted small"></div>
+
+    <h2 class="section-title">Time of day</h2>
+    <div class="controls">
+      <div class="field"><label>Mode</label>
+        <span class="row">
+          <label class="small"><input type="radio" name="map-mode" value="all" checked> All</label>
+          <label class="small"><input type="radio" name="map-mode" value="slider"> Time window</label>
+        </span>
+      </div>
+      <div class="field"><label for="map-interval">Window (minutes, ±)</label><input type="number" id="map-interval" value="30" min="1" max="720"></div>
+    </div>
+    <div class="hist" id="map-hist"></div>
+    <div class="tod-row">
+      <button class="btn ghost small" id="map-left">◀</button>
+      <input type="range" id="map-tod" min="0" max="1439" value="720">
+      <button class="btn ghost small" id="map-right">▶</button>
+      <span id="map-tod-label" class="small">12:00</span>
+    </div>
+
+    <div id="map-mapkeys"></div>
+    <div id="map-map" class="map-box"></div>
+    <div class="ih-table-wrap" style="margin-top:14px">
+      <table class="ih-table" id="map-table">
+        <thead><tr><th>ID</th><th>Observed at</th><th>Coordinates</th><th>App</th><th>Link</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= User × place timeline ================= -->
+  <section class="tab-panel" id="tab-upt">
+    <div class="controls">
+      <div class="field grow ac-wrap">
+        <label for="upt-user">User</label>
+        <input type="text" id="upt-user" placeholder="Type a username…" autocomplete="off">
+        <div class="ac" id="upt-user-ac"></div>
+      </div>
+      <div class="field grow ac-wrap">
+        <label for="upt-place">Place</label>
+        <input type="text" id="upt-place" placeholder="Type a place…" autocomplete="off">
+        <div class="ac" id="upt-place-ac"></div>
+      </div>
+      <div class="field">
+        <label for="upt-mode">Scope</label>
+        <select id="upt-mode">
+          <option value="both" selected>User + place (both required)</option>
+          <option value="user">User only</option>
+          <option value="place">Place only</option>
+        </select>
+      </div>
+      <button class="btn" id="upt-btn">Get observations</button>
+    </div>
+    <div class="ih-status" id="upt-status"></div>
+    <div class="chart-box"><canvas id="upt-chart"></canvas></div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+(function () {
+  'use strict';
+  var INat = window.INat;
+  INat.initTabs();
+  var hooks = window.INatTabHooks = window.INatTabHooks || {};
+
+  /* ================================================================
+     TAB 1 — New taxa for a user (from new-taxa-user.html)
+     ================================================================ */
+  (function () {
+    var taxonCache = {};
+    var user = null;
+    var statusEl = document.getElementById('nt-status');
+
+    INat.userPicker(document.getElementById('nt-user'), document.getElementById('nt-ac'), function (u) {
+      user = u;
+      INat.setStatus(statusEl, 'Selected @' + u.login, 'ok');
+    });
+
+    document.querySelectorAll('[data-nt-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var now = new Date(), start = new Date(now), end = new Date(now), preset = btn.dataset.ntPreset;
+        if (preset === 'yesterday') { start.setDate(now.getDate() - 1); end.setDate(now.getDate() - 1); }
+        else if (preset === 'last7') { start.setDate(now.getDate() - 6); }
+        else if (preset === 'month') { start = new Date(now.getFullYear(), now.getMonth(), 1); }
+        document.getElementById('nt-start').value = start.toISOString().split('T')[0];
+        document.getElementById('nt-end').value = end.toISOString().split('T')[0];
+      });
+    });
+
+    async function fetchSpeciesCounts(username, start, end, hrank, research) {
+      var map = new Map();
+      var base = { user_login: username, per_page: 200 };
+      if (start) base.d1 = start;
+      if (end) base.d2 = end;
+      if (hrank) base.hrank = 'species';
+      if (research) base.quality_grade = 'research';
+      var page = 1;
+      while (true) {
+        var data = await INat.speciesCounts(Object.assign({}, base, { page: page }));
+        (data.results || []).forEach(function (obs) {
+          var t = obs.taxon;
+          if (t) {
+            map.set(t.id, { sci: t.name, com: t.preferred_common_name || '', taxon_id: t.id, iconic: t.iconic_taxon_name || '', count: obs.count, photo: (t.default_photo && t.default_photo.square_url) || '', full: (t.default_photo && t.default_photo.medium_url) || '' });
+            taxonCache[t.id] = map.get(t.id);
+          }
+        });
+        if ((data.results || []).length < 200) break;
+        page++;
+        await INat.delay(1000);
+      }
+      return map;
+    }
+
+    document.getElementById('nt-run').addEventListener('click', async function () {
+      var username = document.getElementById('nt-user').value.trim();
+      var start = document.getElementById('nt-start').value;
+      var end = document.getElementById('nt-end').value;
+      var hrank = document.getElementById('nt-species').checked;
+      var research = document.getElementById('nt-rg').checked;
+      var resultsDiv = document.getElementById('nt-results');
+      resultsDiv.innerHTML = '';
+      if (!username || !start || !end) { INat.setStatus(statusEl, 'Please enter a username and a date range.', 'err'); return; }
+      if ((new Date(end) - new Date(start)) / 86400000 > 30) { INat.setStatus(statusEl, 'Limit the period to 31 days maximum.', 'err'); return; }
+      INat.showSpinner('Checking observations…');
+      try {
+        var period = await fetchSpeciesCounts(username, start, end, hrank, research);
+        var allTime = await fetchSpeciesCounts(username, null, null, hrank, research);
+        var before = await fetchSpeciesCounts(username, null, INat.subtractOneDay(start), hrank, research);
+
+        var newCount = 0, rows = '';
+        period.forEach(function (data, id) {
+          var total = (allTime.get(id) && allTime.get(id).count) || data.count;
+          var beforeCount = (before.get(id) && before.get(id).count) || 0;
+          var isNew = beforeCount === 0;
+          var percent = ((data.count / total) * 100).toFixed(1);
+          var obsParams = 'user_id=' + encodeURIComponent(username) + '&taxon_id=' + id + (research ? '&quality_grade=research' : '') + '&place_id=any';
+          var periodLink = 'https://www.inaturalist.lu/observations?' + obsParams + '&d1=' + start + '&d2=' + end;
+          var beforeLink = 'https://www.inaturalist.lu/observations?' + obsParams + '&d2=' + INat.subtractOneDay(start);
+          var totalLink = 'https://www.inaturalist.lu/observations?' + obsParams;
+          var icon = data.photo ? '<img class="thumb" style="width:32px;height:32px;object-fit:cover;margin-right:8px;vertical-align:middle" src="' + data.photo + '">' : '';
+          rows += '<tr><td class="' + (isNew ? 'ok' : '') + '" data-id="' + id + '">' + icon +
+            '<a href="https://www.inaturalist.lu/taxa/' + id + '" target="_blank" rel="noopener"><span class="name-text"><i>' + INat.esc(data.sci) + '</i></span></a></td>' +
+            '<td class="num"><a href="' + periodLink + '" target="_blank" rel="noopener">' + data.count + '</a></td>' +
+            '<td class="num"><a href="' + beforeLink + '" target="_blank" rel="noopener">' + beforeCount + '</a></td>' +
+            '<td class="num"><a href="' + totalLink + '" target="_blank" rel="noopener">' + total + '</a></td>' +
+            '<td class="num">' + percent + '%</td><td>' + INat.esc(data.iconic) + '</td></tr>';
+          if (isNew) newCount++;
+        });
+
+        var percentNew = ((newCount / (period.size || 1)) * 100).toFixed(1);
+        var allObsLink = 'https://www.inaturalist.lu/observations?user_id=' + encodeURIComponent(username) + '&d1=' + start + '&d2=' + end + (research ? '&quality_grade=research' : '');
+        resultsDiv.innerHTML =
+          '<p>Found <strong>' + period.size + '</strong> taxa in this period; <strong>' + newCount + '</strong> were new (' + percentNew + '%). ' +
+          '<a href="' + allObsLink + '" target="_blank" rel="noopener">View all observations</a></p>' +
+          '<div class="ih-table-wrap"><table class="ih-table" id="nt-table"><thead><tr>' +
+          '<th class="sortable" data-column="0">Scientific name</th><th class="sortable" data-column="1"># in period</th><th class="sortable" data-column="2"># before</th><th class="sortable" data-column="3"># total</th><th class="sortable" data-column="4">% in period</th><th class="sortable" data-column="5">Iconic taxon</th>' +
+          '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+        INat.makeSortable(document.getElementById('nt-table'), new Set([1, 2, 3, 4]));
+        INat.setStatus(statusEl, 'Done — ' + period.size + ' taxa, ' + newCount + ' new.', 'ok');
+      } catch (err) {
+        console.error(err);
+        INat.setStatus(statusEl, 'Error retrieving data. Please try again.', 'err');
+      } finally {
+        INat.hideSpinner();
+      }
+    });
+
+    document.getElementById('nt-common').addEventListener('change', function () {
+      var useCommon = this.checked;
+      document.querySelectorAll('#nt-table tbody tr').forEach(function (row) {
+        var id = row.cells[0].getAttribute('data-id');
+        var taxon = taxonCache[id];
+        if (taxon) {
+          var span = row.querySelector('.name-text');
+          span.innerHTML = (useCommon && taxon.com) ? INat.esc(taxon.com) : '<i>' + INat.esc(taxon.sci) + '</i>';
+        }
+      });
+    });
+  })();
+
+  /* ================================================================
+     TAB 2 — Compare two users (from compare_species_user.html)
+     ================================================================ */
+  (function () {
+    var users = { u1: null, u2: null };
+    var place = null;
+    var statusEl = document.getElementById('cmp-status');
+
+    INat.userPicker(document.getElementById('cmp-u1'), document.getElementById('cmp-u1-ac'), function (u) { users.u1 = u; renderChips(); });
+    INat.userPicker(document.getElementById('cmp-u2'), document.getElementById('cmp-u2-ac'), function (u) { users.u2 = u; renderChips(); });
+
+    var placeT;
+    var placeInput = document.getElementById('cmp-place');
+    placeInput.addEventListener('input', function () {
+      clearTimeout(placeT);
+      var ac = document.getElementById('cmp-place-ac');
+      var q = placeInput.value.trim();
+      if (q.length < 2) { ac.innerHTML = ''; ac.style.display = 'none'; return; }
+      placeT = setTimeout(async function () {
+        try {
+          var data = await INat.searchPlaces(q, 6);
+          ac.innerHTML = '';
+          (data.results || []).forEach(function (p) {
+            var item = INat.el('<div class="ac-item"><span>' + INat.esc(p.display_name || p.name) + '</span></div>');
+            item.addEventListener('click', function () { placeInput.value = p.display_name || p.name; place = p; ac.innerHTML = ''; ac.style.display = 'none'; renderChips(); });
+            ac.appendChild(item);
+          });
+          ac.style.display = (data.results || []).length ? 'block' : 'none';
+        } catch (e) { ac.style.display = 'none'; }
+      }, 300);
+    });
+
+    document.getElementById('cmp-lux').addEventListener('click', function () {
+      placeInput.value = 'Grand-Duché de Luxembourg, LU';
+      place = { id: INat.LUX.grandDuchyId, display_name: 'Grand-Duché de Luxembourg, LU' };
+      renderChips();
+    });
+
+    function renderChips() {
+      var box = document.getElementById('cmp-chips');
+      box.innerHTML = '';
+      [['u1', users.u1], ['u2', users.u2]].forEach(function (pair) {
+        if (!pair[1]) return;
+        var u = pair[1];
+        var chip = INat.el('<span class="user-chip"><img src="' + INat.esc(u.icon_url || '') + '"><strong>' + INat.esc(u.login) + '</strong></span>');
+        box.appendChild(chip);
+      });
+      if (place) box.appendChild(INat.el('<span class="user-chip">📍 ' + INat.esc(place.display_name || place.name) + '</span>'));
+    }
+
+    document.getElementById('cmp-run').addEventListener('click', async function () {
+      if (!users.u1 || !users.u2) { INat.setStatus(statusEl, 'Select both users first.', 'err'); return; }
+      document.getElementById('cmp-global').style.display = 'none';
+      document.getElementById('cmp-local').style.display = 'none';
+      INat.showSpinner('Comparing users…');
+      try {
+        var placeId = place ? place.id : null;
+        await Promise.all([users.u1, users.u2].map(async function (u, i) {
+          var n = i + 1;
+          var data = await INat.v2('users/' + encodeURIComponent(u.login), { fields: 'observations_count,created_at,identifications_count,login,name,site.name,species_count' });
+          var d = data.results[0];
+          document.getElementById('cmp-h' + n).textContent = d.login;
+          document.getElementById('cmp-lh' + n).textContent = d.login;
+          document.getElementById('cmp-obs' + n).textContent = INat.fmt(d.observations_count);
+          document.getElementById('cmp-sp' + n).textContent = INat.fmt(d.species_count);
+          document.getElementById('cmp-id' + n).textContent = INat.fmt(d.identifications_count);
+          document.getElementById('cmp-join' + n).textContent = d.created_at ? new Date(d.created_at).toLocaleDateString() : '—';
+          document.getElementById('cmp-site' + n).textContent = (d.site && d.site.name) || '—';
+          document.getElementById('cmp-global').style.display = 'block';
+        }));
+
+        var base = { per_page: 0 };
+        if (placeId) base.place_id = placeId;
+        var q1 = Object.assign({ user_id: users.u1.login }, base);
+        var q2 = Object.assign({ user_id: users.u2.login }, base);
+        var o1 = Object.assign({ user_id: users.u1.login, unobserved_by_user_id: users.u2.login }, base);
+        var o2 = Object.assign({ user_id: users.u2.login, unobserved_by_user_id: users.u1.login }, base);
+        var r = await Promise.all([
+          INat.speciesCounts(q1), INat.speciesCounts(q2), INat.speciesCounts(o1), INat.speciesCounts(o2)
+        ]);
+        document.getElementById('cmp-lt1').textContent = INat.fmt(r[0].total_results);
+        document.getElementById('cmp-lt2').textContent = INat.fmt(r[1].total_results);
+        document.getElementById('cmp-lo1').textContent = INat.fmt(r[2].total_results);
+        document.getElementById('cmp-lo2').textContent = INat.fmt(r[3].total_results);
+        document.getElementById('cmp-local-scope').textContent = place ? 'in ' + (place.display_name || place.name) : '(worldwide)';
+        document.getElementById('cmp-local').style.display = 'block';
+        INat.setStatus(statusEl, 'Comparison done.', 'ok');
+      } catch (e) {
+        console.error(e);
+        INat.setStatus(statusEl, 'Comparison failed: ' + e.message, 'err');
+      } finally {
+        INat.hideSpinner();
+      }
+    });
+  })();
+
+  /* ================================================================
+     TAB 3 — Map timeline (from daily-user-map-timeline.html)
+     ================================================================ */
+  (function () {
+    var selectedUser = null;
+    var map = null;
+    var allObs = [];
+    var statusEl = document.getElementById('map-chip');
+
+    INat.userPicker(document.getElementById('map-user'), document.getElementById('map-user-ac'), function (u) {
+      selectedUser = u;
+      statusEl.textContent = 'Selected: ' + (u.name || u.login) + ' (@' + u.login + ')';
+    });
+
+    INat.mapKeyPanel(document.getElementById('map-mapkeys'));
+
+    function ensureMap() {
+      if (map) { setTimeout(function () { map.invalidateSize(); }, 50); return; }
+      map = L.map('map-map').setView([49.6, 6.1], 8);
+      INat.addBaseMaps(map, {});
+    }
+    hooks.map = ensureMap;
+
+    function timeToMinutes(iso) { var d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); }
+    function fmtMin(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+    function appColor(name) {
+      return { 'iNaturalist (iNat Next)': 'blue', 'Seek': 'green', 'Unknown App': 'gray' }[name] || 'red';
+    }
+
+    document.getElementById('map-fetch').addEventListener('click', async function () {
+      var date = document.getElementById('map-date').value;
+      if (!selectedUser || !date) { statusEl.textContent = 'Select a user and a date.'; return; }
+      INat.showSpinner('Fetching observations for ' + date + '…');
+      try {
+        allObs = await INat.fetchAllPages('observations', {
+          user_id: selectedUser.login, observed_on: date, order: 'desc', order_by: 'created_at',
+          fields: 'id,time_observed_at,geojson.coordinates,application.name'
+        }, { perPage: 200 });
+        renderHist();
+        updateFilter();
+        statusEl.textContent = allObs.length + ' observations on ' + date + ' for @' + selectedUser.login + '.';
+      } catch (e) {
+        statusEl.textContent = 'Fetch failed: ' + e.message;
+      } finally {
+        INat.hideSpinner();
+      }
+    });
+
+    function updateFilter() {
+      if (!map || !allObs.length) return;
+      var mode = (document.querySelector('input[name="map-mode"]:checked') || {}).value || 'all';
+      var center = parseInt(document.getElementById('map-tod').value, 10);
+      var interval = parseInt(document.getElementById('map-interval').value, 10) || 30;
+      document.getElementById('map-tod-label').textContent = fmtMin(center);
+      map.eachLayer(function (l) { if (l instanceof L.CircleMarker) map.removeLayer(l); });
+      var tbody = document.querySelector('#map-table tbody');
+      tbody.innerHTML = '';
+      var bounds = [];
+      var coordCount = {};
+      allObs.forEach(function (obs) {
+        var c = obs.geojson && obs.geojson.coordinates;
+        if (!c || c.length !== 2) return;
+        var k = c[1].toFixed(5) + ',' + c[0].toFixed(5);
+        coordCount[k] = (coordCount[k] || 0) + 1;
+      });
+      allObs.forEach(function (obs) {
+        var c = obs.geojson && obs.geojson.coordinates;
+        if (!c || c.length !== 2) return;
+        var t = timeToMinutes(obs.time_observed_at);
+        if (mode === 'slider' && (t < center - interval || t > center + interval)) return;
+        var lat = c[1], lng = c[0];
+        var app = (obs.application && obs.application.name) || 'Unknown App';
+        var link = 'https://www.inaturalist.lu/observations/' + obs.id;
+        L.circleMarker([lat, lng], { color: appColor(app), radius: 6, fillOpacity: 0.8 })
+          .bindPopup('<strong>' + INat.esc(app) + '</strong><br>' + INat.esc(obs.time_observed_at) + '<br><a href="' + link + '" target="_blank" rel="noopener">View</a>')
+          .addTo(map);
+        bounds.push([lat, lng]);
+        var dup = coordCount[lat.toFixed(5) + ',' + lng.toFixed(5)] > 1;
+        var row = INat.el('<tr' + (dup ? ' style="background:var(--warn2)"' : '') + '><td>' + obs.id + '</td><td>' + INat.esc(obs.time_observed_at) + '</td><td>' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '</td><td>' + INat.esc(app) + '</td><td><a href="' + link + '" target="_blank" rel="noopener">View</a></td></tr>');
+        tbody.appendChild(row);
+      });
+      if (bounds.length) map.fitBounds(bounds, { padding: [20, 20] });
+    }
+
+    function renderHist() {
+      var bins = new Array(144).fill(0);
+      allObs.forEach(function (obs) { bins[Math.floor(timeToMinutes(obs.time_observed_at) / 10)]++; });
+      var max = Math.max.apply(null, bins.concat([1]));
+      var center = parseInt(document.getElementById('map-tod').value, 10);
+      var interval = parseInt(document.getElementById('map-interval').value, 10) || 30;
+      var hist = document.getElementById('map-hist');
+      hist.innerHTML = '';
+      bins.forEach(function (count, i) {
+        var bar = document.createElement('div');
+        bar.className = 'bar' + ((i * 10 + 9 >= center - interval && i * 10 <= center + interval) ? ' hl' : '');
+        bar.innerHTML = '<div style="height:' + (count / max * 100) + '%"></div>';
+        hist.appendChild(bar);
+      });
+    }
+
+    function refresh() { if (allObs.length) { updateFilter(); renderHist(); } }
+    document.getElementById('map-tod').addEventListener('input', refresh);
+    document.getElementById('map-interval').addEventListener('change', refresh);
+    document.querySelectorAll('input[name="map-mode"]').forEach(function (r) { r.addEventListener('change', refresh); });
+    document.getElementById('map-left').addEventListener('click', function () {
+      var s = document.getElementById('map-tod'), step = parseInt(document.getElementById('map-interval').value, 10) || 30;
+      s.value = Math.max(0, parseInt(s.value, 10) - step); refresh();
+    });
+    document.getElementById('map-right').addEventListener('click', function () {
+      var s = document.getElementById('map-tod'), step = parseInt(document.getElementById('map-interval').value, 10) || 30;
+      s.value = Math.min(1439, parseInt(s.value, 10) + step); refresh();
+    });
+  })();
+
+  /* ================================================================
+     TAB 4 — User × place timeline (v2 histogram)
+     ================================================================ */
+  (function () {
+    var uptUser = null, uptPlace = null, uptChart = null;
+    var uptPending = null, uptPendingLabel = '', uptNeedsRender = false;
+    var uptStatus = document.getElementById('upt-status');
+
+    INat.userPicker(document.getElementById('upt-user'), document.getElementById('upt-user-ac'), function (u) { uptUser = u; });
+
+    var placeT;
+    document.getElementById('upt-place').addEventListener('input', function () {
+      clearTimeout(placeT);
+      var input = this, ac = document.getElementById('upt-place-ac');
+      var q = input.value.trim();
+      if (q.length < 2) { ac.innerHTML = ''; ac.style.display = 'none'; return; }
+      placeT = setTimeout(async function () {
+        try {
+          var data = await INat.searchPlaces(q, 8);
+          ac.innerHTML = '';
+          (data.results || []).forEach(function (p) {
+            var item = INat.el('<div class="ac-item"><span>' + INat.esc(p.display_name || p.name) + ' <small>(id ' + p.id + ')</small></span></div>');
+            item.addEventListener('click', function () {
+              input.value = p.display_name || p.name;
+              uptPlace = p;
+              ac.innerHTML = ''; ac.style.display = 'none';
+            });
+            ac.appendChild(item);
+          });
+          ac.style.display = (data.results || []).length ? 'block' : 'none';
+        } catch (e) { ac.innerHTML = ''; ac.style.display = 'none'; }
+      }, 300);
+    });
+
+    function drawChart() {
+      uptNeedsRender = false;
+      if (!uptPending) return;
+      var labels = Object.keys(uptPending).map(function (d) { return d.split('-')[0]; });
+      var counts = Object.values(uptPending);
+      if (uptChart) uptChart.destroy();
+      uptChart = new Chart(document.getElementById('upt-chart'), {
+        type: 'line',
+        data: { labels: labels, datasets: [{ label: uptPendingLabel, data: counts, borderColor: 'rgba(54,162,235,1)', backgroundColor: 'rgba(54,162,235,.2)', fill: true, tension: 0.2 }] },
+        options: { responsive: true, scales: { y: { beginAtZero: true } } }
+      });
+    }
+
+    document.getElementById('upt-btn').addEventListener('click', async function () {
+      var mode = document.getElementById('upt-mode').value;
+      var params = { date_field: 'observed', interval: 'year' };
+      if (mode !== 'place' && uptUser) params.user_id = uptUser.login;
+      if (mode !== 'user' && uptPlace) params.place_id = uptPlace.id;
+      if (!params.user_id && !params.place_id) {
+        INat.setStatus(uptStatus, 'Select a user and/or a place.', 'err');
+        return;
+      }
+      INat.setStatus(uptStatus, 'Fetching histogram…');
+      try {
+        var data = await INat.histogram(params);
+        uptPending = data.results.year || {};
+        uptPendingLabel = 'Observations' +
+          (uptUser && mode !== 'place' ? ' by ' + uptUser.login : '') +
+          (uptPlace && mode !== 'user' ? ' in ' + (uptPlace.display_name || uptPlace.name) : '');
+        var total = Object.values(uptPending).reduce(function (a, b) { return a + b; }, 0);
+        INat.setStatus(uptStatus, INat.fmt(total) + ' observations across ' + Object.keys(uptPending).length + ' years.', 'ok');
+        if (document.getElementById('tab-upt').classList.contains('active')) drawChart();
+        else uptNeedsRender = true;
+      } catch (e) {
+        INat.setStatus(uptStatus, 'Failed: ' + e.message, 'err');
+      }
+    });
+
+    hooks.upt = function () { if (uptNeedsRender) drawChart(); };
+  })();
+})();
+</script>
+</body>
+</html>

@@ -33,28 +33,20 @@
      repo-relative (Tools/… and pages/…). */
   var GROUPS = [
     { label: 'User tools', tools: [
-      { path: 'Tools/new-taxa-user.html', label: 'New taxa for a user', desc: 'Identify the species a user observed for the first time within a given time period.' },
-      { path: 'Tools/ZPIN-user.html', label: 'ZPIN for a user', desc: 'Observations a user contributed from ZPIN protected areas in Luxembourg, and which ones were not yet visited.' },
-      { path: 'Tools/daily-user-map-timeline.html', label: 'User observation map timeline', desc: 'Check for location issues in a user\'s observations via a day-by-day map timeline.' },
-      { path: 'Tools/top-users-lux.html', label: 'Top users in Luxembourg', desc: 'Simple list of the top observers in Luxembourg.' },
-      { path: 'Tools/compare_species_user.html', label: 'Compare two users', desc: 'Quickly compare the species lists of two users.' },
-      { path: 'Tools/location_histogram.html', label: 'Observations timeline', desc: 'Yearly observation histogram for a user and/or a place.' }
+      { path: 'Tools/users.html', label: 'User tools', desc: 'New taxa for a user, compare two users, day-by-day map timeline, and yearly user × place timelines.' }
     ]},
     { label: 'Luxembourg', tools: [
-      { path: 'Tools/inat-Lux-yearly-evolution.html', label: 'Lux yearly evolution', desc: 'Yearly evolution of the share of observations from Luxembourg on iNaturalist.' },
-      { path: 'Tools/species-yearly-histogram.html', label: 'Species yearly histogram', desc: 'Lookup a species name to generate yearly histograms of observation counts.' },
-      { path: 'Tools/lux-last-week-users.html', label: 'Observers (last 7 days)', desc: 'Observers active in Luxembourg over the last 7 days.' },
-      { path: 'Tools/communes.html', label: 'Luxembourg communes', desc: 'Communes of Luxembourg with area, population and iNaturalist place ID.' },
-      { path: 'Tools/iNat-new-species.html', label: 'New species in Luxembourg', desc: 'Species observed in Luxembourg with observation counts, filterable by user, quality grade and rank.' },
-      { path: 'Tools/FirstRecordDetector.html', label: 'First Record Detector', desc: 'Find first iNat records for Luxembourg.' },
-      { path: 'Tools/RecordDetective(minimal).html', label: 'Record Detective', desc: 'Find potential first iNat records, errors, and long unseen species for Luxembourg.' }
+      { path: 'Tools/luxembourg.html', label: 'Luxembourg tools', desc: 'Yearly evolution, per-species histograms, species lists, top users and recently active observers in Luxembourg.' },
+      { path: 'Tools/records.html', label: 'Record tools', desc: 'First Record Detector and Record Detective: notable iNat records for Luxembourg, cross-checked with GBIF.' }
     ]},
     { label: 'CNC', tools: [
-      { path: 'Tools/CNC2025-users.html', label: 'CNC participants', desc: 'Overview of the City Nature Challenge user activity.' },
-      { path: 'Tools/CNC-data-overview.html', label: 'CNC data overview', desc: 'Quick overview of the City Nature Challenge data.' }
+      { path: 'Tools/cnc.html', label: 'City Nature Challenge', desc: 'Participants and data overview for the City Nature Challenge in Luxembourg; editions auto-discovered, custom project IDs supported.' }
+    ]},
+    { label: 'Places', tools: [
+      { path: 'Tools/places.html', label: 'Places & locations', desc: 'Search iNaturalist places, and explore Luxembourg location sets (ZPIN areas, communes) with overall or per-user observation statistics.' }
     ]},
     { label: 'Other', tools: [
-      { path: 'Tools/places.html', label: 'Place search', desc: 'Search iNaturalist places (testing tool).' },
+      { path: 'Tools/AR-nature-viewer.html', label: 'AR Nature Viewer', desc: 'Android AR view: iNaturalist observations within 100 m overlaid on the live camera.' },
       { path: 'Tools/observations-csv.html', label: 'Observations CSV export', desc: 'Download observations for any iNaturalist API query as CSV, including annotations, with rate-limit-safe pagination.' }
     ]},
     { label: 'Resources', tools: [
@@ -67,23 +59,12 @@
   /* page title/description blocks that get folded into the top bar */
   var FOLD = {
     'index.html': ['main>h1', 'main>p.sub'],
-    'Tools/CNC-data-overview.html': [],
-    'Tools/CNC2025-users.html': ['.top-menu', 'body>header'],
-    'Tools/FirstRecordDetector.html': ['body>h1'],
-    'Tools/RecordDetective(minimal).html': ['body>h1'],
-    'Tools/ZPIN-user.html': ['.top-menu', 'body>h1'],
-    'Tools/communes.html': ['.top-menu', 'body>h1'],
-    'Tools/compare_species_user.html': ['.top-menu', 'body>h2'],
-    'Tools/daily-user-map-timeline.html': ['.top-menu', 'body>h2'],
-    'Tools/iNat-new-species.html': ['body>h1'],
-    'Tools/inat-Lux-yearly-evolution.html': ['.top-menu', 'body>h1'],
-    'Tools/location_histogram.html': ['body>h1'],
-    'Tools/lux-last-week-users.html': ['body>h1'],
-    'Tools/new-taxa-user.html': ['.top-menu', 'body>h2'],
+    'Tools/cnc.html': ['body h1', '.ih-sub'],
+    'Tools/luxembourg.html': ['body h1', '.ih-sub'],
     'Tools/observations-csv.html': ['main>.top-menu', 'main>h1'],
-    'Tools/places.html': ['.top-menu', 'body>h1'],
-    'Tools/species-yearly-histogram.html': ['.top-menu', 'body>h1'],
-    'Tools/top-users-lux.html': ['.top-menu', 'body>h1'],
+    'Tools/records.html': ['body h1', '.ih-sub'],
+    'Tools/places.html': ['body h1', '.ih-sub'],
+    'Tools/users.html': ['body h1', '.ih-sub'],
     'pages/links.html': ['.top-menu', 'body>h1']
   };
 

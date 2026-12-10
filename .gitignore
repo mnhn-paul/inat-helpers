@@ -1,0 +1,6 @@
+# Local runtime data of iNat2localDwC (contains API tokens, personal data)
+iNat2localDwC/data/
+
+# Python
+__pycache__/
+*.pyc

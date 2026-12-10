@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AR Nature Viewer — iNaturalist</title>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<style>
+  :root {
+    --accent: #74ac00;
+    --accent-dim: rgba(116, 172, 0, 0.25);
+    --panel: rgba(12, 16, 10, 0.72);
+    --panel-border: rgba(255, 255, 255, 0.14);
+    --text: #f2f5ee;
+    --text-dim: #b9c2ae;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  #cam {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    z-index: 0;
+  }
+  #markers {
+    position: fixed; inset: 0;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .marker {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: auto;
+    cursor: pointer;
+    will-change: transform;
+    transition: opacity .25s;
+  }
+  .marker .disc {
+    width: 52px; height: 52px;
+    margin: -26px 0 0 -26px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26px;
+    background: var(--c, #9ca3af);
+    border: 3px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 2px 10px rgba(0,0,0,.55);
+  }
+  .marker .ph {
+    display: none;
+    width: 52px; height: 52px;
+    margin: -26px 0 0 -26px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid var(--c, #9ca3af);
+    box-shadow: 0 2px 10px rgba(0,0,0,.55);
+    background: #1a1f18;
+  }
+  #markers.photo-mode .marker .disc { display: none; }
+  #markers.photo-mode .marker .ph.loaded { display: block; }
+  .marker .dist {
+    position: absolute;
+    top: 28px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+    background: rgba(0,0,0,.6);
+    padding: 1px 6px;
+    border-radius: 8px;
+    color: #fff;
+  }
+  /* ---------- HUD ---------- */
+  .hud {
+    position: fixed;
+    z-index: 5;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  #topStack {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    left: 8px; right: 8px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+  }
+  #topStack .chip, #topStack .taxon-chip { pointer-events: auto; }
+  #hudTop { position: static; }
+  .chip {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .chip.warn { color: #fbbf24; border-color: rgba(251,191,36,.5); }
+  button.chip { cursor: pointer; }
+  button.chip:active { transform: scale(.95); }
+  /* ---------- Bottom view switch ---------- */
+  #viewSwitch {
+    position: fixed;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    gap: 4px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.5);
+  }
+  #viewSwitch .seg {
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: .5px;
+    padding: 10px 26px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  #viewSwitch .seg.on {
+    background: var(--accent);
+    color: #fff;
+  }
+  .spin {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border: 2px solid rgba(255,255,255,.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: -1px;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* ---------- Filter bar ---------- */
+  #filterBar {
+    position: static;
+    padding: 2px 0 4px;
+    background: linear-gradient(rgba(0,0,0,.45), transparent);
+    border-radius: 12px;
+  }
+  #taxaRow {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  #taxaRow::-webkit-scrollbar { display: none; }
+  .taxon-chip {
+    flex: 0 0 auto;
+    border-radius: 999px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    backdrop-filter: blur(8px);
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    cursor: pointer;
+    opacity: .45;
+  }
+  .taxon-chip.on {
+    opacity: 1;
+    color: #fff;
+    background: var(--accent-dim);
+    border-color: var(--accent);
+  }
+  #timeRow { display: flex; gap: 6px; margin-top: 2px; align-items: center; }
+  /* ---------- Settings popover / species panel ---------- */
+  #fovPop {
+    position: fixed;
+    z-index: 7;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    right: 8px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    border-radius: 14px;
+    padding: 12px 14px;
+    width: 220px;
+    display: none;
+  }
+  #fovPop.show { display: block; }
+  #fovPop label { font-size: 12px; font-weight: 700; color: var(--text-dim); display: block; margin-bottom: 6px; }
+  #fovPop input[type=range] { width: 100%; accent-color: var(--accent); }
+  #fovPop .row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  #fovPop .val { font-size: 13px; font-weight: 700; }
+  #fovAuto { font-size: 11px; padding: 4px 10px; }
+  #spPanel {
+    position: fixed;
+    z-index: 7;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    left: 8px; right: 8px;
+    max-height: 55%;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    border-radius: 14px;
+    padding: 10px;
+    display: none;
+  }
+  #spPanel.show { display: block; }
+  #spPanel h3 { font-size: 13px; margin-bottom: 8px; color: var(--text-dim); }
+  .sp-row {
+    display: flex; gap: 10px; align-items: center;
+    padding: 6px 4px;
+    border-top: 1px solid rgba(255,255,255,.07);
+    font-size: 13px;
+  }
+  .sp-row img, .sp-row .sp-emoji {
+    width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center; font-size: 17px; color: #fff;
+  }
+  .sp-row .sp-name { font-weight: 700; }
+  .sp-row .sp-name .sci { font-weight: 400; font-style: italic; color: var(--text-dim); font-size: 11px; }
+  .sp-row .sp-count { margin-left: auto; color: var(--text-dim); font-weight: 700; white-space: nowrap; }
+  select.chip {
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+  }
+  /* ---------- Start overlay ---------- */
+  #start {
+    position: fixed; inset: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: radial-gradient(ellipse at center, #16210f 0%, #060805 75%);
+    text-align: center;
+    padding: 24px;
+  }
+  #start h1 { font-size: 26px; font-weight: 800; letter-spacing: .5px; }
+  #start p { color: var(--text-dim); font-size: 14px; max-width: 340px; line-height: 1.5; }
+  #startBtn {
+    margin-top: 8px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    font-size: 17px;
+    font-weight: 700;
+    padding: 14px 34px;
+    cursor: pointer;
+    box-shadow: 0 4px 18px rgba(116,172,0,.45);
+  }
+  #startBtn:active { transform: scale(.96); }
+  #startStatus { font-size: 12px; color: var(--text-dim); min-height: 16px; }
+  #start .hint { font-size: 11px; color: #7d8774; }
+  /* ---------- Bottom sheet ---------- */
+  #scrim {
+    position: fixed; inset: 0;
+    z-index: 8;
+    background: rgba(0,0,0,.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s;
+  }
+  #scrim.show { opacity: 1; pointer-events: auto; }
+  #sheet {
+    position: fixed;
+    z-index: 9;
+    left: 0; right: 0;
+    bottom: 0;
+    background: #10150d;
+    border-top: 1px solid var(--panel-border);
+    border-radius: 18px 18px 0 0;
+    padding: 14px 16px calc(env(safe-area-inset-bottom, 0px) + 18px);
+    transform: translateY(105%);
+    transition: transform .3s cubic-bezier(.2,.8,.25,1);
+    max-height: 72%;
+    overflow-y: auto;
+  }
+  #sheet.show { transform: translateY(0); }
+  #sheet img.detail {
+    width: 100%;
+    border-radius: 12px;
+    display: block;
+    margin-bottom: 10px;
+    max-height: 38vh;
+    object-fit: cover;
+  }
+  #sheet h2 { font-size: 18px; font-style: italic; }
+  #sheet .common { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  #sheet .meta { font-size: 13px; color: var(--text-dim); line-height: 1.6; }
+  #sheet .taxonTag {
+    display: inline-block;
+    font-size: 11px; font-weight: 700;
+    border-radius: 999px;
+    padding: 2px 9px;
+    margin-bottom: 8px;
+    color: #fff;
+  }
+  #openInat {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
+    background: var(--accent);
+    color: #fff;
+    text-align: center;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 15px;
+    border-radius: 999px;
+    padding: 12px;
+  }
+  /* ---------- Toast / empty ---------- */
+  #toast {
+    position: fixed;
+    z-index: 15;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: rgba(20,24,16,.92);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s, transform .25s;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #empty {
+    position: fixed;
+    z-index: 4;
+    top: 42%; left: 50%;
+    transform: translate(-50%,-50%);
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 14px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    padding: 14px 20px;
+    border-radius: 14px;
+    display: none;
+    max-width: 80%;
+    line-height: 1.5;
+  }
+  .hidden { display: none !important; }
+  /* ---------- List + map mode ---------- */
+  #listView {
+    position: fixed; inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    background: #0a0d08;
+  }
+  #map { flex: 0 0 42%; min-height: 180px; }
+  #obsList {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  }
+  .obs-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+  .obs-row:active { transform: scale(.98); }
+  .obs-row .thumb {
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: #fff;
+  }
+  .obs-info { min-width: 0; }
+  .obs-name {
+    font-size: 14px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .obs-name .sci { font-weight: 400; font-style: italic; color: var(--text-dim); font-size: 12px; }
+  .obs-meta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+  .clu {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid #fff;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.5);
+  }
+</style>
+</head>
+<body>
+
+<video id="cam" playsinline autoplay muted></video>
+<div id="markers"></div>
+
+<div id="listView" class="hidden">
+  <div id="map"></div>
+  <div id="obsList"></div>
+</div>
+
+<div id="topStack" class="hidden">
+  <div id="hudTop" class="hud">
+    <span class="chip" id="counter">0 obs</span>
+    <span class="chip" id="accChip">GPS …</span>
+    <span class="chip" id="timeChip"></span>
+    <span class="chip" id="headChip">Heading —</span>
+    <span class="chip hidden" id="loadChip"><span class="spin"></span>Loading…</span>
+    <button class="chip" id="modeBtn">Mode: symbols</button>
+    <button class="chip" id="fovBtn">FOV 60°</button>
+    <button class="chip" id="fsBtn">Fullscreen</button>
+    <button class="chip" id="refreshBtn">Refresh</button>
+  </div>
+
+  <div id="filterBar">
+    <div id="taxaRow"></div>
+    <div id="timeRow">
+      <select class="chip" id="timeSel">
+        <option value="">Any time</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="365">Last 12 months</option>
+      </select>
+      <select class="chip" id="radiusSel">
+        <option value="100">100 m</option>
+        <option value="500">500 m</option>
+        <option value="1000">1000 m</option>
+      </select>
+      <button class="chip" id="spBtn">Species nearby</button>
+    </div>
+  </div>
+</div>
+
+<div id="fovPop">
+  <label>Camera field of view</label>
+  <input type="range" id="fovRange" min="40" max="90" step="1">
+  <div class="row">
+    <span class="val" id="fovVal">60°</span>
+    <button class="chip" id="fovAuto">Auto from camera</button>
+  </div>
+</div>
+
+<div id="spPanel"><h3>Most observed species within range</h3><div id="spList"></div></div>
+
+<div id="viewSwitch" class="hidden">
+  <button class="seg on" id="swAr">AR</button>
+  <button class="seg" id="swList">List</button>
+</div>
+
+<div id="empty"></div>
+<div id="toast"></div>
+<div id="scrim"></div>
+<div id="sheet"></div>
+
+<div id="start">
+  <h1>AR Nature Viewer</h1>
+  <p>Point your camera in any direction and see iNaturalist observations within 100&nbsp;m as live AR markers.</p>
+  <button id="startBtn">Start camera</button>
+  <div id="startStatus"></div>
+  <p class="hint">Requires HTTPS (or localhost). Camera, GPS and compass are used on-device only.</p>
+</div>
+
+<script>
+"use strict";
+/* ================= Constants ================= */
+let RADIUS_M = Number(localStorage.getItem("arnv_radius")) || 100;  // search radius (m)
+const MOVE_REFETCH_M = 50;     // refetch after moving this far
+const REFETCH_MS = 60000;      // ...or after this long
+const PER_PAGE = 200;          // v1 API max page size
+const MAX_PAGES = 5;           // cap: 1000 obs per refresh, keeps API courtesy
+const AR_LIMIT = 200;          // max markers rendered in AR view (rest in list)
+let FOV = Number(localStorage.getItem("arnv_fov")) || 60;  // horizontal camera FOV (deg)
+const HORIZON_Y_RATIO = 0.46;  // vertical anchor of the marker band
+const REF_PITCH = 60;          // beta (deg) at which the horizon band sits at HORIZON_Y_RATIO
+const PITCH_GAIN = 3;          // px of vertical shift per degree of pitch away from REF_PITCH
+
+const ICONIC = [
+  { id: "Aves",           label: "Birds",          emoji: "\u{1F426}", color: "#3b82f6" },
+  { id: "Mammalia",       label: "Mammals",        emoji: "\u{1F98A}", color: "#f59e0b" },
+  { id: "Plantae",        label: "Plants",         emoji: "\u{1F33F}", color: "#22c55e" },
+  { id: "Insecta",        label: "Insects",        emoji: "\u{1F41D}", color: "#eab308" },
+  { id: "Fungi",          label: "Fungi",          emoji: "\u{1F344}", color: "#a855f7" },
+  { id: "Reptilia",       label: "Reptiles",       emoji: "\u{1F98E}", color: "#10b981" },
+  { id: "Amphibia",       label: "Amphibians",     emoji: "\u{1F438}", color: "#14b8a6" },
+  { id: "Arachnida",      label: "Arachnids",      emoji: "\u{1F577}\uFE0F", color: "#6b7280" },
+  { id: "Mollusca",       label: "Mollusks",       emoji: "\u{1F40C}", color: "#ec4899" },
+  { id: "Actinopterygii", label: "Fish",           emoji: "\u{1F41F}", color: "#0ea5e9" },
+  { id: "Animalia",       label: "Other animals",  emoji: "\u{1F43E}", color: "#9ca3af" },
+  { id: "Unknown",        label: "Unknown",        emoji: "\u2753",     color: "#9ca3af" }
+];
+const ICONIC_BY_ID = Object.fromEntries(ICONIC.map(t => [t.id, t]));
+
+const TIME_WINDOWS = [
+  { value: "",    label: "Any time" },
+  { value: "7",   label: "Last 7 days" },
+  { value: "30",  label: "Last 30 days" },
+  { value: "365", label: "Last 12 months" }
+];
+
+/* ================= State ================= */
+let stream = null;
+let pos = null;                 // {lat, lng, accuracy} raw GPS fix
+let smoothPos = null;           // EMA-smoothed position used for queries/markers
+let rawHeading = null;          // latest device heading (deg, 0=N)
+let smooth = null;              // smoothed heading
+let pitchDeg = null;            // camera pitch (deviceorientation beta, deg)
+let yawRate = 0;                // gyro yaw rate (deg/s), from devicemotion
+let lastMotionT = 0;            // timestamp of last devicemotion event
+let northOffset = 0;            // calibration offset for non-absolute fallback
+let useAbsolute = false;
+let observations = [];          // all fetched obs within 100 m (drives list + map)
+let arObservations = [];        // first AR_LIMIT of observations (drives AR markers)
+let totalObs = 0;               // server-side total within the radius
+let lastQuery = null;           // {lat, lng, params}
+let lastFetch = 0;
+let photoMode = false;
+let wakeLock = null;
+let viewMode = "ar";            // "ar" | "list"
+let map = null, baseLayer = null, clusterLayer = null, clusterIndex = null;
+let leafletPromise = null, superclusterPromise = null;
+let spOpen = false;
+
+const filters = loadFilters();
+
+function loadFilters() {
+  try {
+    const f = JSON.parse(localStorage.getItem("arnv_filters") || "{}");
+    return {
+      taxa: Array.isArray(f.taxa) && f.taxa.length ? new Set(f.taxa) : new Set(ICONIC.map(t => t.id)),
+      days: (f.days === "" || f.days === null || f.days === undefined) ? "" : String(f.days)
+    };
+  } catch { return { taxa: new Set(ICONIC.map(t => t.id)), days: "" }; }
+}
+function saveFilters() {
+  localStorage.setItem("arnv_filters", JSON.stringify({ taxa: [...filters.taxa], days: filters.days }));
+}
+
+/* ================= Helpers ================= */
+const $ = id => document.getElementById(id);
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function bearingDistance(lat1, lng1, lat2, lng2) {
+  const r = Math.PI / 180;
+  const φ1 = lat1 * r, φ2 = lat2 * r, Δλ = (lng2 - lng1) * r;
+  const y = Math.sin(Δλ) * Math.cos(φ2);
+  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+  const bearing = (Math.atan2(y, x) / r + 360) % 360;
+  const R = 6371e3, Δφ = (lat2 - lat1) * r;
+  const a = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+  const dist = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return { bearing, dist };
+}
+function smoothHeading(prev, next, k = 0.15) {
+  if (prev === null) return next;
+  let d = next - prev;
+  if (d > 180) d -= 360; else if (d < -180) d += 360;
+  return (prev + k * d + 360) % 360;
+}
+function compassPoint(deg) {
+  const pts = ["N","NE","E","SE","S","SW","W","NW"];
+  return pts[Math.round(deg / 45) % 8];
+}
+
+/* ================= Camera / sensors ================= */
+async function startCamera() {
+  const video = $("cam");
+  const attempts = [
+    { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
+    { facingMode: "environment" },
+    { facingMode: true }
+  ];
+  let lastErr = null;
+  for (const c of attempts) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: c, audio: false });
+      video.srcObject = stream;
+      return true;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error("Camera unavailable");
+}
+
+function startGeo() {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) return reject(new Error("Geolocation not supported"));
+    navigator.geolocation.watchPosition(
+      p => {
+        pos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
+        // EMA smoothing so markers don't swim on GPS jitter (simple 1D Kalman-style filter)
+        if (!smoothPos) smoothPos = { lat: pos.lat, lng: pos.lng };
+        else {
+          const d = bearingDistance(smoothPos.lat, smoothPos.lng, pos.lat, pos.lng).dist;
+          const k = d > 20 ? 1 : 0.3;   // snap on big jumps, smooth small jitter
+          smoothPos = {
+            lat: smoothPos.lat + k * (pos.lat - smoothPos.lat),
+            lng: smoothPos.lng + k * (pos.lng - smoothPos.lng)
+          };
+        }
+        updateAccChip();
+        maybeRefetch();
+        resolve();
+      },
+      err => reject(err),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+  });
+}
+
+function updateAccChip() {
+  const chip = $("accChip");
+  if (!pos) return;
+  chip.textContent = `GPS ±${Math.round(pos.accuracy)} m`;
+  chip.classList.toggle("warn", pos.accuracy > 50);
+}
+
+function startOrientation() {
+  useAbsolute = false;
+  window.addEventListener("deviceorientationabsolute", e => {
+    if (e.alpha === null) return;
+    useAbsolute = true;
+    rawHeading = (360 - e.alpha + 360) % 360;
+    if (e.beta !== null) pitchDeg = e.beta;
+  });
+  window.addEventListener("deviceorientation", e => {
+    if (e.alpha === null) return;
+    if (!useAbsolute) rawHeading = (360 - e.alpha + northOffset + 360) % 360;
+    if (e.beta !== null) pitchDeg = e.beta;
+  });
+  // Gyroscope-assisted prediction between orientation events (Madgwick-style:
+  // integrate yaw rate from devicemotion, blended with the magnetometer heading
+  // by the low-pass filter in tick()). Approximates world-frame yaw rate from
+  // device-frame rotationRate; sign may need flipping on some devices.
+  window.addEventListener("devicemotion", e => {
+    const rr = e.rotationRate;
+    if (!rr || rr.alpha === null) return;
+    const b = (pitchDeg === null ? REF_PITCH : pitchDeg) * Math.PI / 180;
+    yawRate = Math.max(-180, Math.min(180,
+      rr.gamma * Math.cos(b) + rr.alpha * Math.sin(b)));
+    lastMotionT = performance.now();
+  });
+  // iOS 13+ permission gates
+  if (typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function") {
+    DeviceOrientationEvent.requestPermission().catch(() => {});
+  }
+  if (typeof DeviceMotionEvent !== "undefined" &&
+      typeof DeviceMotionEvent.requestPermission === "function") {
+    DeviceMotionEvent.requestPermission().catch(() => {});
+  }
+}
+
+/* ================= iNaturalist ================= */
+function buildQuery(lat, lng, page) {
+  const params = new URLSearchParams({
+    lat: lat.toFixed(6),
+    lng: lng.toFixed(6),
+    radius: (RADIUS_M / 1000).toFixed(3),   // km — server-side circle search
+    geo: "true",
+    order: "desc",
+    order_by: "observed_on",
+    per_page: String(PER_PAGE),
+    page: String(page)
+  });
+  if (filters.taxa.size && filters.taxa.size < ICONIC.length)
+    params.set("iconic_taxa", [...filters.taxa].join(","));
+  if (filters.days !== "") {
+    const now = new Date();
+    const from = new Date(now.getTime() - Number(filters.days) * 86400e3);
+    params.set("d1", from.toISOString().slice(0, 10));
+    params.set("d2", now.toISOString().slice(0, 10));
+  }
+  return `https://api.inaturalist.org/v2/observations?${params.toString()}`;
+}
+
+async function fetchObservations(force) {
+  if (!pos) return;
+  const here = smoothPos || pos;
+  const moved = !lastQuery ||
+    bearingDistance(lastQuery.lat, lastQuery.lng, here.lat, here.lng).dist > MOVE_REFETCH_M;
+  const stale = Date.now() - lastFetch > REFETCH_MS;
+  if (!force && !moved && !stale) return;
+  lastQuery = { lat: here.lat, lng: here.lng };
+  lastFetch = Date.now();
+  showLoad(true);
+  try {
+    const byId = new Map();
+    let total = 0, page = 1;
+    while (page <= MAX_PAGES) {
+      const res = await fetch(buildQuery(here.lat, here.lng, page));
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      total = data.total_results;
+      for (const o of data.results) {
+        const ll = parseLatLng(o);
+        if (!ll) continue;
+        const { bearing, dist } = bearingDistance(here.lat, here.lng, ll.lat, ll.lng);
+        if (dist > RADIUS_M) continue;             // belt & braces on top of radius=
+        byId.set(o.id, normalizeObs(o, ll.lat, ll.lng, bearing, dist));
+      }
+      if (data.results.length < PER_PAGE) break;   // last page reached
+      page++;
+    }
+    totalObs = total;
+    observations = [...byId.values()].sort((a, b) => a.dist - b.dist);
+    arObservations = observations.slice(0, AR_LIMIT);
+    buildMarkers();
+    updateHud();
+  } catch (e) {
+    toast("Offline? Showing last results");
+  } finally {
+    showLoad(false);
+  }
+}
+
+function showLoad(on) {
+  $("loadChip").classList.toggle("hidden", !on);
+}
+
+function parseLatLng(o) {
+  // v1 observations expose location as "lat,lng" and geojson.coordinates as [lng,lat]
+  if (o.geojson && Array.isArray(o.geojson.coordinates) && o.geojson.coordinates.length >= 2) {
+    const [lng, lat] = o.geojson.coordinates.map(Number);
+    if (isFinite(lat) && isFinite(lng)) return { lat, lng };
+  }
+  if (typeof o.location === "string" && o.location.includes(",")) {
+    const [lat, lng] = o.location.split(",").map(Number);
+    if (isFinite(lat) && isFinite(lng)) return { lat, lng };
+  }
+  return null;
+}
+
+function normalizeObs(o, lat, lng, bearing, dist) {
+  const t = o.taxon || {};
+  const taxonId = ICONIC_BY_ID[t.iconic_taxon_name] ? t.iconic_taxon_name
+    : (t.iconic_taxon_name === "Animalia" || t.id ? (t.iconic_taxon_name || "Animalia") : "Unknown");
+  const icon = ICONIC_BY_ID[taxonId] || ICONIC_BY_ID[t.iconic_taxon_name] || ICONIC_BY_ID.Unknown;
+  return {
+    id: o.id,
+    lat, lng,
+    bearing, dist,
+    taxonId: icon.id,
+    name: t.name || "Unknown",
+    common: t.preferred_common_name || "",
+    observedOn: (o.observed_on || (o.time_observed_at || "").slice(0, 10)),
+    user: (o.user && o.user.login) || "",
+    uri: o.uri,
+    // observation photo first, fall back to the taxon's default photo
+    square: photoUrl(o, t, "square_url"),
+    medium: photoUrl(o, t, "medium_url"),
+    el: null
+  };
+}
+function photoUrl(o, t, size) {
+  const ph = (o.photos && o.photos[0]) || t.default_photo;
+  if (!ph) return null;
+  return ph[size] || ph.url || null;
+}
+
+function maybeRefetch() { fetchObservations(false); }
+
+/* ================= Markers ================= */
+function buildMarkers() {
+  const layer = $("markers");
+  layer.innerHTML = "";
+  for (const obs of arObservations) {
+    const el = document.createElement("div");
+    el.className = "marker";
+    el.style.setProperty("--c", (ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown).color);
+    const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+    el.innerHTML =
+      `<div class="disc">${icon.emoji}</div>` +
+      (obs.square ? `<img class="ph" alt="" loading="lazy">` : `<div class="ph loaded disc">${icon.emoji}</div>`) +
+      `<div class="dist">${Math.round(obs.dist)} m</div>`;
+    if (obs.square) {
+      const img = el.querySelector("img.ph");
+      img.src = obs.square;
+      img.onload = () => img.classList.add("loaded");
+    }
+    el.addEventListener("click", ev => { ev.stopPropagation(); openSheet(obs); });
+    layer.appendChild(el);
+    obs.el = el;
+  }
+  applyPhotoMode();
+  updateEmpty();
+}
+
+function applyPhotoMode() {
+  $("markers").classList.toggle("photo-mode", photoMode);
+  $("modeBtn").textContent = photoMode ? "Mode: photos" : "Mode: symbols";
+}
+
+function project(obs, heading, screenW) {
+  let delta = obs.bearing - heading;
+  if (delta > 180) delta -= 360; else if (delta < -180) delta += 360;
+  const offscreen = Math.abs(delta) > FOV / 2;
+  const x = screenW / 2 + (delta / FOV) * screenW;
+  return { x, offscreen, delta };
+}
+
+function tick() {
+  // gyro prediction: integrate yaw rate over the short gap since the last
+  // devicemotion event, then let the low-pass filter blend it with the
+  // magnetometer heading (fusion instead of raw alpha)
+  let measured = rawHeading;
+  if (rawHeading !== null && lastMotionT && performance.now() - lastMotionT < 150) {
+    const dt = (performance.now() - lastMotionT) / 1000;
+    measured = (rawHeading + yawRate * dt + 360) % 360;
+  }
+  if (measured !== null) smooth = smoothHeading(smooth, measured, 0.25);
+  const heading = smooth === null ? 0 : smooth;
+  $("headChip").textContent = smooth === null ? "Heading —" : `Heading ${Math.round(heading)}° ${compassPoint(heading)}`;
+  // pitch-aware vertical placement: tilting the camera moves the horizon band
+  const baseY = innerHeight * HORIZON_Y_RATIO;
+  const pitchOff = pitchDeg === null ? 0 :
+    Math.max(-innerHeight * 0.25, Math.min(innerHeight * 0.25, (REF_PITCH - pitchDeg) * PITCH_GAIN));
+  const horizonY = Math.round(baseY + pitchOff);
+  for (const obs of viewMode === "ar" ? arObservations : []) {
+    if (!obs.el) continue;
+    const p = project(obs, heading, innerWidth);
+    obs.el.style.display = p.offscreen ? "none" : "";
+    if (!p.offscreen) {
+      const size = Math.max(28, Math.min(64, 64 - obs.dist * 0.4));
+      const op = Math.max(0.45, Math.min(1, 1.1 - obs.dist / RADIUS_M));
+      obs.el.style.transform = `translate(${p.x}px, ${horizonY}px)`;
+      obs.el.style.opacity = op;
+      obs.el.style.zIndex = String(100 - Math.round(obs.dist));
+      const disc = obs.el.firstElementChild;
+      const ph = obs.el.children[1];
+      for (const c of [disc, ph]) {
+        c.style.width = c.style.height = size + "px";
+        c.style.margin = (-size / 2) + "px 0 0 " + (-size / 2) + "px";
+        c.style.fontSize = (size * 0.5) + "px";
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ================= HUD / filters UI ================= */
+function updateHud() {
+  let c = `${observations.length} obs within ${RADIUS_M} m`;
+  if (totalObs > observations.length) c += ` (of ${totalObs})`;
+  if (observations.length > AR_LIMIT) c += ` · AR shows first ${AR_LIMIT}`;
+  $("counter").textContent = c;
+  const tw = TIME_WINDOWS.find(w => w.value === filters.days);
+  $("timeChip").textContent = tw ? tw.label : "";
+  updateEmpty();
+  renderList();
+  updateMap();
+}
+function updateEmpty() {
+  const e = $("empty");
+  if (observations.length === 0 && pos) {
+    e.textContent = `No observations within ${RADIUS_M} m — try widening the time filter or radius.`;
+    e.style.display = "block";
+  } else e.style.display = "none";
+}
+
+function buildTaxaChips() {
+  const row = $("taxaRow");
+  row.innerHTML = "";
+  const all = document.createElement("button");
+  all.className = "taxon-chip";
+  all.textContent = "All";
+  all.addEventListener("click", () => {
+    filters.taxa = new Set(ICONIC.map(t => t.id));
+    saveFilters(); syncChips(); scheduleRefetch();
+  });
+  row.appendChild(all);
+  for (const t of ICONIC) {
+    const c = document.createElement("button");
+    c.className = "taxon-chip";
+    c.textContent = `${t.emoji} ${t.label}`;
+    c.dataset.id = t.id;
+    c.addEventListener("click", () => {
+      if (filters.taxa.has(t.id)) filters.taxa.delete(t.id); else filters.taxa.add(t.id);
+      if (filters.taxa.size === 0) filters.taxa.add(t.id); // keep at least one
+      saveFilters(); syncChips(); scheduleRefetch();
+    });
+    row.appendChild(c);
+  }
+  syncChips();
+}
+function syncChips() {
+  document.querySelectorAll(".taxon-chip[data-id]").forEach(c =>
+    c.classList.toggle("on", filters.taxa.has(c.dataset.id)));
+}
+
+let refetchTimer = null;
+function scheduleRefetch() {
+  // client-side: hide/show cached obs immediately, then refetch once (debounced)
+  lastQuery = null;
+  clearTimeout(refetchTimer);
+  refetchTimer = setTimeout(() => fetchObservations(true), 400);
+}
+
+/* ================= List + map mode ================= */
+function setView(mode) {
+  viewMode = mode;
+  const ar = mode === "ar";
+  $("swAr").classList.toggle("on", ar);
+  $("swList").classList.toggle("on", !ar);
+  $("cam").classList.toggle("hidden", !ar);
+  $("markers").classList.toggle("hidden", !ar);
+  $("listView").classList.toggle("hidden", ar);
+  if (!ar) {
+    renderList();
+    ensureMap().then(() => {
+      updateMap();
+      if (map) setTimeout(() => map.invalidateSize(), 60);
+    }).catch(() => toast("Map failed to load"));
+  }
+}
+
+function renderList() {
+  const list = $("obsList");
+  if (!list || viewMode !== "list") return;
+  list.innerHTML = "";
+  for (const obs of observations) {   // already sorted by distance
+    const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+    const row = document.createElement("div");
+    row.className = "obs-row";
+    row.innerHTML =
+      (obs.square
+        ? `<img class="thumb" loading="lazy" src="${obs.square}" alt="">`
+        : `<div class="thumb" style="background:${icon.color}">${icon.emoji}</div>`) +
+      `<div class="obs-info">
+        <div class="obs-name">${obs.common || obs.name} <span class="sci">${obs.name}</span></div>
+        <div class="obs-meta">${icon.emoji} ${Math.round(obs.dist)} m ${compassPoint(obs.bearing)} · ${obs.observedOn || "—"}${obs.user ? " · " + obs.user : ""}</div>
+      </div>`;
+    row.addEventListener("click", () => openSheet(obs));
+    list.appendChild(row);
+  }
+}
+
+function loadLeaflet() {
+  if (leafletPromise) return leafletPromise;
+  leafletPromise = new Promise((resolve, reject) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(css);
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("Leaflet failed to load"));
+    document.head.appendChild(s);
+  });
+  return leafletPromise;
+}
+
+function loadSupercluster() {
+  if (superclusterPromise) return superclusterPromise;
+  superclusterPromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/supercluster@8.0.1/dist/supercluster.min.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("supercluster failed to load"));
+    document.head.appendChild(s);
+  });
+  return superclusterPromise;
+}
+
+async function ensureMap() {
+  if (map || !pos) return;
+  await Promise.all([loadLeaflet(), loadSupercluster()]);
+  const here = smoothPos || pos;
+  map = L.map("map").setView([here.lat, here.lng], 17);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  baseLayer = L.layerGroup().addTo(map);     // radius circle + user dot
+  clusterLayer = L.layerGroup().addTo(map);  // clustered observation markers
+  map.on("moveend zoomend", renderClusters);
+}
+
+function updateMap() {
+  if (!map || !baseLayer || !pos) return;
+  const here = smoothPos || pos;
+  baseLayer.clearLayers();
+  const circle = L.circle([here.lat, here.lng], {
+    radius: RADIUS_M, color: "#74ac00", weight: 2, fillColor: "#74ac00", fillOpacity: 0.08
+  }).addTo(baseLayer);
+  L.circleMarker([here.lat, here.lng], {
+    radius: 8, color: "#fff", weight: 2, fillColor: "#74ac00", fillOpacity: 1
+  }).addTo(baseLayer).bindTooltip("You are here");
+  map.fitBounds(circle.getBounds(), { padding: [30, 30] });
+  const features = observations.map(o => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [o.lng, o.lat] },
+    properties: { id: o.id }
+  }));
+  clusterIndex = new supercluster({ radius: 60, maxZoom: 17 }).load(features);
+  renderClusters();
+}
+
+function renderClusters() {
+  if (!map || !clusterLayer || !clusterIndex) return;
+  clusterLayer.clearLayers();
+  const b = map.getBounds();
+  const clusters = clusterIndex.getClusters(
+    [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], Math.round(map.getZoom()));
+  const byId = new Map(observations.map(o => [o.id, o]));
+  for (const c of clusters) {
+    const [lng, lat] = c.geometry.coordinates;
+    if (c.properties.cluster) {
+      L.marker([lat, lng], {
+        icon: L.divIcon({ html: `<div class="clu">${c.properties.point_count}</div>`, className: "", iconSize: [36, 36], iconAnchor: [18, 18] })
+      }).addTo(clusterLayer)
+        .on("click", () => map.setView([lat, lng], Math.min(map.getZoom() + 2, 19)));
+    } else {
+      const obs = byId.get(c.properties.id);
+      if (!obs) continue;
+      const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+      const m = L.circleMarker([lat, lng], {
+        radius: 7, color: "#fff", weight: 1.5, fillColor: icon.color, fillOpacity: 0.9
+      }).addTo(clusterLayer);
+      m.bindTooltip(`${icon.emoji} ${obs.common || obs.name} — ${Math.round(obs.dist)} m`);
+      m.on("click", () => openSheet(obs));
+    }
+  }
+}
+
+/* ================= Detail sheet ================= */
+function openSheet(obs) {
+  const icon = ICONIC_BY_ID[obs.taxonId] || ICONIC_BY_ID.Unknown;
+  $("sheet").innerHTML = `
+    ${obs.medium ? `<img class="detail" src="${obs.medium}" alt="">` : ""}
+    <span class="taxonTag" style="background:${icon.color}">${icon.emoji} ${icon.label}</span>
+    <div class="common">${obs.common || obs.name}</div>
+    <h2>${obs.name}</h2>
+    <div class="meta">
+      Observed: ${obs.observedOn || "—"}<br>
+      ${Math.round(obs.dist)} m ${compassPoint(obs.bearing)} (${Math.round(obs.bearing)}°)
+      ${obs.user ? `<br>Observer: ${obs.user}` : ""}
+    </div>
+    <a id="openInat" href="${obs.uri}" target="_blank" rel="noopener">Open on iNaturalist</a>
+  `;
+  $("scrim").classList.add("show");
+  $("sheet").classList.add("show");
+}
+function closeSheet() {
+  $("scrim").classList.remove("show");
+  $("sheet").classList.remove("show");
+}
+
+/* ================= Settings: FOV / radius / species ================= */
+function setFov(v) {
+  FOV = Math.max(40, Math.min(90, Math.round(v)));
+  localStorage.setItem("arnv_fov", String(FOV));
+  $("fovRange").value = FOV;
+  $("fovVal").textContent = FOV + "°";
+  $("fovBtn").textContent = `FOV ${FOV}°`;
+}
+
+async function toggleSpecies() {
+  spOpen = !spOpen;
+  $("spPanel").classList.toggle("show", spOpen);
+  if (!spOpen || !pos) return;
+  const here = smoothPos || pos;
+  const params = new URLSearchParams({
+    lat: here.lat.toFixed(6),
+    lng: here.lng.toFixed(6),
+    radius: (RADIUS_M / 1000).toFixed(3),
+    per_page: "15"
+  });
+  if (filters.taxa.size < ICONIC.length)
+    params.set("iconic_taxa", [...filters.taxa].join(","));
+  $("spList").textContent = "Loading…";
+  try {
+    const res = await fetch("https://api.inaturalist.org/v2/observations/species_counts?" + params.toString());
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const list = $("spList");
+    list.innerHTML = "";
+    for (const r of data.results) {
+      const t = r.taxon || {};
+      const icon = ICONIC_BY_ID[t.iconic_taxon_name] || ICONIC_BY_ID.Unknown;
+      const ph = t.default_photo;
+      const row = document.createElement("div");
+      row.className = "sp-row";
+      row.innerHTML =
+        (ph && ph.square_url
+          ? `<img src="${ph.square_url}" alt="" loading="lazy">`
+          : `<div class="sp-emoji" style="background:${icon.color}">${icon.emoji}</div>`) +
+        `<div class="sp-name">${t.preferred_common_name || t.name || "?"} <span class="sci">${t.name || ""}</span></div>` +
+        `<div class="sp-count">${r.count} obs</div>`;
+      list.appendChild(row);
+    }
+    if (!data.results.length) list.textContent = "Nothing recorded here yet.";
+  } catch (e) {
+    $("spList").textContent = "Could not load species list.";
+  }
+}
+
+/* ================= Wiring ================= */
+async function start() {
+  const status = $("startStatus");
+  const btn = $("startBtn");
+  btn.disabled = true;
+  try {
+    status.textContent = "Requesting camera…";
+    await startCamera();
+    status.textContent = "Requesting GPS…";
+    await startGeo();
+    status.textContent = "Starting compass…";
+    startOrientation();
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+    } catch {}
+    $("start").classList.add("hidden");
+    for (const id of ["topStack", "viewSwitch"])
+      $(id).classList.remove("hidden");
+    buildTaxaChips();
+    $("timeSel").value = filters.days;
+    await fetchObservations(true);
+    requestAnimationFrame(tick);
+    toast("Point your camera around");
+  } catch (e) {
+    btn.disabled = false;
+    status.textContent = "Failed: " + (e && e.message ? e.message : e) +
+      " — camera and GPS are required (HTTPS needed).";
+  }
+}
+
+$("startBtn").addEventListener("click", start);
+$("modeBtn").addEventListener("click", () => { photoMode = !photoMode; applyPhotoMode(); });
+$("swAr").addEventListener("click", () => setView("ar"));
+$("swList").addEventListener("click", () => setView("list"));
+$("refreshBtn").addEventListener("click", () => { lastQuery = null; fetchObservations(true); });
+$("fsBtn").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {}
+});
+$("timeSel").addEventListener("change", e => {
+  filters.days = e.target.value;
+  saveFilters();
+  scheduleRefetch();
+});
+$("radiusSel").addEventListener("change", e => {
+  RADIUS_M = Number(e.target.value);
+  localStorage.setItem("arnv_radius", String(RADIUS_M));
+  scheduleRefetch();
+});
+$("spBtn").addEventListener("click", toggleSpecies);
+$("fovBtn").addEventListener("click", () => $("fovPop").classList.toggle("show"));
+$("fovRange").addEventListener("input", e => setFov(Number(e.target.value)));
+$("fovAuto").addEventListener("click", () => {
+  const track = stream && stream.getVideoTracks()[0];
+  const s = track && track.getSettings ? track.getSettings() : null;
+  if (s && s.fieldOfView) {
+    setFov(s.fieldOfView);
+    toast(`FOV set from camera: ${Math.round(s.fieldOfView)}°`);
+  } else {
+    toast("This camera does not expose its FOV — set it manually");
+  }
+});
+$("scrim").addEventListener("click", () => {
+  closeSheet();
+  $("fovPop").classList.remove("show");
+  if (spOpen) toggleSpecies();
+});
+
+setFov(FOV);
+$("radiusSel").value = String(RADIUS_M);
+
+// dev override: ?lat=..&lng=..
+(function devOverride() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("lat") && q.get("lng")) {
+    const fake = { lat: parseFloat(q.get("lat")), lng: parseFloat(q.get("lng")), accuracy: 5 };
+    const orig = startGeo;
+    startGeo = () => new Promise(res => { pos = fake; smoothPos = { lat: fake.lat, lng: fake.lng }; updateAccChip(); maybeRefetch(); res(); });
+  }
+})();
+</script>
+</body>
+</html>

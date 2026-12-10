@@ -34,100 +34,40 @@ a.card .card-desc{display:block;font-size:.85rem;color:var(--mut);margin-top:4px
 <script>
 const tools = [
   {
-    name: "New Taxa Tool",
-    file: "Tools/new-taxa-user.html",
-    category: "Users specific tool",
-    description: "A tool that helps a user to quickly identify if they observed species for the first time within a given time period."
+    name: "User tools",
+    file: "Tools/users.html",
+    category: "User-specific tools",
+    description: "New taxa for a user, compare two users, a day-by-day map timeline of one user's observations, and yearly user × place timelines — all in one file."
   },
   {
-    name: "ZPIN Tool",
-    file: "Tools/ZPIN-user.html",
-    category: "Users specific tool",
-    description: "Tool that helps a user identify how many observations they have already contributed from ZPIN protected area in Luxembourg and which ones were not yet visited."
+    name: "Luxembourg tools",
+    file: "Tools/luxembourg.html",
+    category: "Luxembourg-specific tools",
+    description: "Yearly evolution of observations in Luxembourg, per-species yearly histograms, species lists, top users and recently active observers."
   },
   {
-    name: "User TOD slider",
-    file: "Tools/daily-user-map-timeline.html",
-    category: "Users specific tool",
-    description: "Check for issues in location via time."
+    name: "Record tools",
+    file: "Tools/records.html",
+    category: "Luxembourg-specific tools",
+    description: "First Record Detector and Record Detective: find first iNat records and other notable records for Luxembourg, cross-checked with GBIF."
   },
   {
-    name: "Top users in Luxembourg",
-    file: "Tools/top-users-lux.html",
-    category: "Users specific tool",
-    description: "Gives a simple list of the top users in Luxembourg."
+    name: "City Nature Challenge",
+    file: "Tools/cnc.html",
+    category: "CNC-specific tools",
+    description: "Participants and data overview for the City Nature Challenge in Luxembourg. Editions are auto-discovered from the iNat API, so future events are covered; a custom project ID can be entered."
   },
   {
-    name: "Compare users species lists",
-    file: "Tools/compare_species_user.html",
-    category: "Users specific tool",
-    description: "Tool to quickly compare the species lists of two users."
-  },
-  {
-    name: "Observations timeline (user × place)",
-    file: "Tools/location_histogram.html",
-    category: "Users specific tool",
-    description: "Yearly observation histogram for a user and/or a place."
-  },
-  {
-    name: "Yearly species observation histogram",
-    file: "Tools/species-yearly-histogram.html",
-    category: "Luxembourg specific tool",
-    description: "Lookup a species name to generate yearly histograms of number of observations."
-  },
-  {
-    name: "Yearly observation histogram Luxembourg",
-    file: "Tools/inat-Lux-yearly-evolution.html",
-    category: "Luxembourg specific tool",
-    description: "Check the currently yearly evolution of observations share from Luxembourg on iNaturalist."
-  },
-  {
-    name: "Observers in Luxembourg (last 7 days)",
-    file: "Tools/lux-last-week-users.html",
-    category: "Luxembourg specific tool",
-    description: "Observers active in Luxembourg over the last 7 days, with observation and species counts."
-  },
-  {
-    name: "Luxembourg communes",
-    file: "Tools/communes.html",
-    category: "Luxembourg specific tool",
-    description: "Communes of Luxembourg with area, population and iNaturalist place ID."
-  },
-  {
-    name: "New species in Luxembourg",
-    file: "Tools/iNat-new-species.html",
-    category: "Luxembourg specific tool",
-    description: "Species observed in Luxembourg with observation counts, filterable by user, quality grade and taxonomic rank."
-  },
-  {
-    name: "First Record Detector",
-    file: "Tools/FirstRecordDetector.html",
-    category: "Luxembourg specific tool",
-    description: "Find first iNat records for Luxembourg."
-  },
-  {
-    name: "Record Detective",
-    file: "Tools/RecordDetective(minimal).html",
-    category: "Luxembourg specific tool",
-    description: "Find potential first iNat records, errors, and long unseen species for Luxembourg."
-  },
-  {
-    name: "CNC 2025 user overview",
-    file: "Tools/CNC2025-users.html",
-    category: "CNC specific tool",
-    description: "Get an overview of the CNC 2025 user activity."
-  },
-  {
-    name: "CNC quick data overview",
-    file: "Tools/CNC-data-overview.html",
-    category: "CNC specific tool",
-    description: "Get a quick overview of the CNC data."
-  },
-  {
-    name: "Places",
+    name: "Places & locations",
     file: "Tools/places.html",
+    category: "Places & locations",
+    description: "Search iNaturalist places, and explore Luxembourg location sets (ZPIN protected areas, communes) with overall or per-user iNaturalist observation statistics."
+  },
+  {
+    name: "AR Nature Viewer",
+    file: "Tools/AR-nature-viewer.html",
     category: "Other",
-    description: "Search iNaturalist places (testing tool)."
+    description: "Android AR view: iNaturalist observations within 100 m overlaid on the live camera."
   },
   {
     name: "Observations CSV export",

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>City Nature Challenge — iNaturalist Luxembourg</title>
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../assets/tools.css">
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<script src="../assets/nav.js"></script>
+<script src="../assets/inat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  .cnc-header{display:flex;gap:16px;align-items:center;background:var(--card);border:1px solid var(--bd);padding:14px 16px;margin-bottom:16px;flex-wrap:wrap}
+  .cnc-header img{width:120px;height:64px;object-fit:cover;border:1px solid var(--bd)}
+  .cnc-header .t{font-size:18px;font-weight:800}
+  .chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+  .chart-item{background:var(--card);border:1px solid var(--bd);padding:14px}
+  .col-toggles{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px}
+  .col-toggles label{display:inline-flex;align-items:center;gap:5px;font-size:.85rem;color:var(--mut);cursor:pointer}
+</style>
+</head>
+<body>
+<div class="ih-wrap">
+  <h1>City Nature Challenge — Luxembourg</h1>
+  <p class="ih-sub">Participant and data overviews for the City Nature Challenge (CNC) projects on iNaturalist. Luxembourg. Pick a year — known editions are auto-discovered from the iNaturalist API, and any project ID or slug can be entered manually, so future events are covered automatically.</p>
+
+  <div class="controls">
+    <div class="field grow">
+      <label for="cnc-project">CNC project (auto-discovered)</label>
+      <select id="cnc-project"><option value="">Loading projects…</option></select>
+    </div>
+    <div class="field">
+      <label for="cnc-custom">Custom project ID or slug</label>
+      <input type="text" id="cnc-custom" placeholder="e.g. 266190 or city-nature-challenge-2026-luxembourg">
+    </div>
+    <button class="btn" id="cnc-load">Load project</button>
+    <a class="btn ghost" id="cnc-link" href="#" target="_blank" rel="noopener">Open on iNaturalist.lu</a>
+    <div class="field">
+      <label for="cnc-chart-type">Participation charts</label>
+      <select id="cnc-chart-type">
+        <option value="doughnut">Doughnut (counts)</option>
+        <option value="bar">Bar (% share)</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="cnc-banner" class="cnc-header" style="display:none">
+    <a id="cnc-banner-link" href="#" target="_blank" rel="noopener"><img id="cnc-banner-img" src="" alt=""></a>
+    <div>
+      <div class="t" id="cnc-banner-title"></div>
+      <div class="muted small" id="cnc-banner-meta"></div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="participants">Participants</button>
+    <button class="tab-btn" data-tab="overview">Data overview</button>
+  </div>
+
+  <!-- ================= Participants ================= -->
+  <section class="tab-panel active" id="tab-participants">
+    <div class="ih-status" id="cnc-status">Select a project to load participants.</div>
+    <div class="col-toggles" id="cnc-col-toggles"></div>
+    <div class="ih-table-wrap">
+      <table class="ih-table" id="cnc-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <h2 class="section-title">Observations &amp; participants by number of CNCs participated in (all editions)</h2>
+    <div class="chart-grid" id="cnc-charts"></div>
+  </section>
+
+  <!-- ================= Data overview ================= -->
+  <section class="tab-panel" id="tab-overview">
+    <div class="ih-status" id="cnc-ov-status">Select a project to load the data overview.</div>
+    <div id="cnc-taxa"></div>
+    <div id="cnc-taxa-totals"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var INat = window.INat;
+
+  /* Known CNC Luxembourg editions as a fallback/merge base.
+     The authoritative list is auto-discovered from the API below. */
+  var KNOWN = { '2019': 28084, '2020': 61821, '2021': 93152, '2022': 120109,
+                '2023': 153723, '2024': 185008, '2025': 227286 };
+
+  var projects = {};          // year -> project id (string keys)
+  var currentProjectId = null;
+  var currentYear = null;
+  var lastData = [], columns = [];
+  var participationMap = null;
+
+  var projectSelect = document.getElementById('cnc-project');
+  var customInput = document.getElementById('cnc-custom');
+  var statusEl = document.getElementById('cnc-status');
+
+  /* ---------- project discovery (future-proof) ---------- */
+  async function discoverProjects() {
+    var found = {};
+    try {
+      var data = await INat.searchProjects('city nature challenge luxembourg', 50);
+      (data.results || []).forEach(function (p) {
+        var m = /city nature challenge (\d{4})/i.exec(p.title || '');
+        if (m) found[m[1]] = p.id;
+      });
+    } catch (e) { console.warn('Project discovery failed, using known list', e); }
+    Object.keys(KNOWN).forEach(function (y) { if (!found[y]) found[y] = KNOWN[y]; });
+    projects = found;
+
+    var years = Object.keys(found).sort(function (a, b) { return b - a; });
+    projectSelect.innerHTML = years.map(function (y) {
+      return '<option value="' + found[y] + '">' + y + ' (project ' + found[y] + ')</option>';
+    }).join('');
+    // default: current year if known, otherwise the latest edition
+    var now = new Date().getFullYear().toString();
+    projectSelect.value = found[now] ? String(found[now]) : String(found[years[0]]);
+  }
+
+  /* ---------- shared: participation map across all editions ---------- */
+  async function buildParticipationMap() {
+    if (participationMap) return participationMap;
+    var map = {};
+    var ids = Object.keys(projects).map(function (y) { return projects[y]; });
+    await Promise.all(ids.map(async function (id) {
+      try {
+        var resp = await INat.observers({ project_id: id, fields: 'user.login', per_page: 200 });
+        (resp.results || []).forEach(function (r) {
+          var l = r.user.login;
+          map[l] = (map[l] || 0) + 1;
+        });
+      } catch (e) { /* skip edition on error */ }
+    }));
+    participationMap = map;
+    return map;
+  }
+
+  /* ---------- participants tab ---------- */
+  function dateDiffInDays(s, e) { return Math.floor((new Date(e) - new Date(s)) / 86400000); }
+
+  function renderTable() {
+    var table = document.getElementById('cnc-table');
+    var thead = table.querySelector('thead'), tbody = table.querySelector('tbody');
+    thead.innerHTML = ''; tbody.innerHTML = '';
+    var hr = document.createElement('tr');
+    columns.forEach(function (col) {
+      var th = document.createElement('th');
+      th.textContent = col.label;
+      th.className = 'sortable';
+      th.dataset.column = columns.indexOf(col);
+      th.addEventListener('click', function () {
+        var idx = columns.indexOf(col);
+        var asc = !th.classList.contains('sorted-asc');
+        thead.querySelectorAll('th').forEach(function (h) { h.classList.remove('sorted-asc', 'sorted-desc'); });
+        th.classList.add(asc ? 'sorted-asc' : 'sorted-desc');
+        var numCols = new Set(['observation_count', 'observations_count', 'obs_ratio', 'species_count', 'identifications_count', 'days_since_creation', 'participation']);
+        lastData.sort(function (a, b) {
+          var A = a[col.key], B = b[col.key], cmp;
+          if (numCols.has(col.key)) cmp = (parseFloat(A) || 0) - (parseFloat(B) || 0);
+          else cmp = String(A).localeCompare(String(B));
+          return asc ? cmp : -cmp;
+        });
+        renderRows(tbody);
+      });
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    renderRows(tbody);
+  }
+
+  function renderRows(tbody) {
+    tbody.innerHTML = '';
+    lastData.forEach(function (r) {
+      var tr = document.createElement('tr');
+      columns.forEach(function (c) {
+        var td = document.createElement('td');
+        var v = r[c.key];
+        if (c.key === 'login') td.innerHTML = '<a href="https://inaturalist.lu/users/' + INat.esc(v) + '" target="_blank" rel="noopener">' + INat.esc(v) + '</a>';
+        else td.textContent = v == null ? '' : v;
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  function setupColumnToggles(allCols) {
+    var div = document.getElementById('cnc-col-toggles');
+    div.innerHTML = '';
+    allCols.forEach(function (c) {
+      var label = document.createElement('label');
+      var cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = true;
+      cb.addEventListener('change', function () {
+        columns = allCols.filter(function (k) {
+          return div.querySelectorAll('input')[allCols.indexOf(k)].checked;
+        });
+        renderTable();
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(' ' + c.label));
+      div.appendChild(label);
+    });
+  }
+
+  function gradientColor(index, total) {
+    var light = 80, dark = 40;
+    var step = total > 1 ? (dark - light) / (total - 1) : 0;
+    return 'hsl(200, 70%, ' + (light + step * (index - 1)) + '%)';
+  }
+
+  async function renderYearlyCharts() {
+    var container = document.getElementById('cnc-charts');
+    container.innerHTML = '';
+    var chartType = document.getElementById('cnc-chart-type').value;
+    var partMap = await buildParticipationMap();
+    var years = Object.keys(projects).sort(function (a, b) { return b - a; });
+    for (var yi = 0; yi < years.length; yi++) {
+      var year = years[yi], projId = projects[year];
+      try {
+        var obsResp = await INat.observers({ project_id: projId, fields: 'observation_count,user.login', per_page: 200 });
+        var obsTotals = {}, userCounts = {};
+        (obsResp.results || []).forEach(function (u) {
+          var login = u.user.login;
+          var bucket = partMap[login] || 1;
+          obsTotals[bucket] = (obsTotals[bucket] || 0) + u.observation_count;
+          userCounts[bucket] = (userCounts[bucket] || 0) + 1;
+        });
+        var buckets = Object.keys(obsTotals).sort(function (a, b) { return a - b; });
+        var obsData = buckets.map(function (b) { return obsTotals[b]; });
+        var usrData = buckets.map(function (b) { return userCounts[b]; });
+        var obsPlot = obsData, usrPlot = usrData;
+        if (chartType === 'bar') {
+          var oT = obsData.reduce(function (a, b) { return a + b; }, 0);
+          var uT = usrData.reduce(function (a, b) { return a + b; }, 0);
+          obsPlot = obsData.map(function (v) { return +((v / oT) * 100).toFixed(1); });
+          usrPlot = usrData.map(function (v) { return +((v / uT) * 100).toFixed(1); });
+        }
+        var labels = buckets.map(function (b) { return b + ' CNC' + (b === '1' ? '' : 's'); });
+        var wrapper = document.createElement('div');
+        wrapper.className = 'chart-item';
+        var h = document.createElement('h3');
+        h.textContent = 'City Nature Challenge ' + year;
+        wrapper.appendChild(h);
+        var canvas = document.createElement('canvas');
+        wrapper.appendChild(canvas);
+        container.appendChild(wrapper);
+        var baseColors = buckets.map(function (b, i) { return gradientColor(i + 1, buckets.length); });
+        var altColors = baseColors.map(function (c) { return c.replace('hsl', 'hsla').replace('%)', '%,0.5)'); });
+        var datasets = chartType === 'doughnut'
+          ? [{ label: 'Observations', data: obsData, backgroundColor: baseColors, hoverOffset: 4 },
+             { label: 'Participants', data: usrData, backgroundColor: altColors, hoverOffset: 4 }]
+          : [{ label: 'Observations %', data: obsPlot, backgroundColor: baseColors },
+             { label: 'Participants %', data: usrPlot, backgroundColor: altColors }];
+        new Chart(canvas.getContext('2d'), {
+          type: chartType,
+          data: { labels: labels, datasets: datasets },
+          options: {
+            responsive: true,
+            plugins: { title: { display: true, text: 'Observations & users by participation bucket — ' + year }, legend: { display: false } },
+            cutout: '50%',
+            scales: chartType === 'bar' ? { y: { beginAtZero: true, max: 100, ticks: { callback: function (v) { return v + '%'; } } } } : {}
+          }
+        });
+      } catch (e) { console.warn('chart failed for ' + year, e); }
+    }
+  }
+
+  async function loadParticipants(projectId) {
+    INat.showSpinner('Loading participants…');
+    try {
+      var partMap = await buildParticipationMap();
+      var [projectResp, observerResp] = await Promise.all([
+        INat.getProject(projectId, 'all'),
+        INat.observers({ project_id: projectId, order: 'desc', order_by: 'observation_count', per_page: 200,
+          fields: 'observation_count,species_count,user.id,user.name,user.created_at,user.identifications_count,user.observations_count,user.species_count,user.login' })
+      ]);
+      var project = (projectResp.results || [])[0];
+      if (!project) throw new Error('Project not found');
+      var year = Object.keys(projects).find(function (y) { return String(projects[y]) === String(projectId); });
+      currentYear = year || (project.title.match(/(\d{4})/) || [])[1] || '';
+      currentProjectId = projectId;
+
+      var startRaw = (project.rule_preferences || []).filter(function (p) { return p.field === 'd1'; })[0];
+      var projectStart = startRaw && startRaw.value ? new Date(startRaw.value).toISOString().split('T')[0] : '';
+
+      updateBanner(project, year, projectStart);
+
+      lastData = (observerResp.results || []).map(function (u) {
+        var usr = u.user;
+        var created = usr.created_at ? new Date(usr.created_at).toISOString().split('T')[0] : '';
+        var totalObs = usr.observations_count || 0;
+        var projObs = u.observation_count;
+        return {
+          login: usr.login,
+          name: usr.name || '',
+          observation_count: projObs,
+          observations_count: totalObs,
+          obs_ratio: totalObs ? ((projObs / totalObs) * 100).toFixed(1) : '0',
+          species_count: u.species_count != null ? u.species_count : usr.species_count,
+          identifications_count: usr.identifications_count,
+          created_at: created,
+          project_start: projectStart,
+          days_since_creation: projectStart && created ? dateDiffInDays(created, projectStart) : '',
+          participation: partMap[usr.login] || 1
+        };
+      });
+
+      var cols = [
+        { key: 'login', label: 'Username' },
+        { key: 'name', label: 'Name' },
+        { key: 'observation_count', label: 'CNC ' + currentYear + ' observations' },
+        { key: 'observations_count', label: 'Total observations' },
+        { key: 'obs_ratio', label: '% CNC ' + currentYear + ' / total' },
+        { key: 'species_count', label: 'Species count' },
+        { key: 'identifications_count', label: 'Identifications' },
+        { key: 'created_at', label: 'Account created' },
+        { key: 'project_start', label: 'CNC ' + currentYear + ' start' },
+        { key: 'days_since_creation', label: 'Days since account creation' },
+        { key: 'participation', label: 'CNCs participated in' }
+      ];
+      columns = cols.slice();
+      setupColumnToggles(cols);
+      renderTable();
+      INat.setStatus(statusEl, lastData.length + ' participants loaded for CNC ' + currentYear + '.', 'ok');
+      renderYearlyCharts();
+      loadOverview(projectId);
+    } catch (e) {
+      console.error(e);
+      INat.setStatus(statusEl, 'Failed to load: ' + e.message, 'err');
+    } finally {
+      INat.hideSpinner();
+    }
+  }
+
+  /* ---------- banner ---------- */
+  function updateBanner(project, year, projectStart) {
+    var b = document.getElementById('cnc-banner');
+    b.style.display = 'flex';
+    document.getElementById('cnc-banner-img').src = project.header_image_url || '';
+    document.getElementById('cnc-banner-title').textContent = project.title || ('Project ' + project.id);
+    document.getElementById('cnc-banner-meta').textContent =
+      (year ? 'Edition ' + year : '') + (projectStart ? ' · started ' + projectStart : '') + ' · project id ' + project.id;
+    var link = document.getElementById('cnc-link');
+    link.href = 'https://inaturalist.lu/projects/' + project.id;
+    document.getElementById('cnc-banner-link').href = link.href;
+  }
+
+  /* ---------- data overview tab ---------- */
+  function speciesTableHtml(taxon, data) {
+    return '<div class="chart-box"><h3>Top 5 — ' + INat.esc(taxon) + '</h3>' +
+      '<div class="ih-table-wrap"><table class="ih-table"><thead><tr><th>Taxon</th><th>Common name</th><th class="num">Count</th></tr></thead><tbody>' +
+      (data.results || []).map(function (entry) {
+        return '<tr><td class="italic"><a href="https://inaturalist.lu/taxa/' + entry.taxon.id + '" target="_blank" rel="noopener">' + INat.esc(entry.taxon.name || 'N/A') + '</a></td>' +
+          '<td>' + INat.esc(entry.taxon.preferred_common_name || 'N/A') + '</td>' +
+          '<td class="num">' + INat.fmt(entry.count) + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+  }
+
+  var overviewLoadedFor = null;
+  async function loadOverview(projectId) {
+    if (overviewLoadedFor === String(projectId) && document.getElementById('cnc-taxa').innerHTML) return;
+    overviewLoadedFor = String(projectId);
+    var taxaDiv = document.getElementById('cnc-taxa');
+    var totalsDiv = document.getElementById('cnc-taxa-totals');
+    var st = document.getElementById('cnc-ov-status');
+    taxaDiv.innerHTML = ''; totalsDiv.innerHTML = '';
+    INat.setStatus(st, 'Loading iconic taxa overview…');
+    var totals = [];
+    var chunks = [];
+    await Promise.all(INat.ICONIC_TAXA.map(async function (taxon) {
+      try {
+        var data = await INat.speciesCounts({
+          project_id: projectId, iconic_taxa: taxon, quality_grade: 'casual,needs_id,research',
+          per_page: 5, locale: 'de', order: 'desc', order_by: 'count',
+          fields: 'taxon.id,taxon.name,taxon.preferred_common_name,count'
+        });
+        totals.push({ taxon: taxon, totalResults: data.total_results || 0 });
+        chunks.push(speciesTableHtml(taxon, data));
+      } catch (e) { console.warn('taxon failed', taxon, e); }
+    }));
+    taxaDiv.innerHTML = chunks.join('');
+    totals.sort(function (a, b) { return b.totalResults - a.totalResults; });
+    totalsDiv.innerHTML = '<div class="chart-box"><h3>Iconic taxa totals</h3>' +
+      '<div class="ih-table-wrap"><table class="ih-table"><thead><tr><th>Iconic taxon</th><th class="num">Total observations</th></tr></thead><tbody>' +
+      totals.map(function (t) {
+        return '<tr><td>' + INat.esc(t.taxon) + '</td><td class="num">' + INat.fmt(t.totalResults) + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+    INat.setStatus(st, 'Overview loaded for project ' + projectId + '.', 'ok');
+  }
+
+  /* ---------- wiring ---------- */
+  document.getElementById('cnc-load').addEventListener('click', function () {
+    var custom = customInput.value.trim();
+    loadParticipants(custom || projectSelect.value);
+  });
+  projectSelect.addEventListener('change', function () { customInput.value = ''; });
+  document.getElementById('cnc-chart-type').addEventListener('change', renderYearlyCharts);
+
+  window.INatTabHooks = window.INatTabHooks || {};
+  window.INatTabHooks.overview = function () { if (currentProjectId) loadOverview(currentProjectId); };
+
+  INat.initTabs();
+  discoverProjects().then(function () {
+    if (projectSelect.value) loadParticipants(projectSelect.value);
+  });
+})();
+</script>
+</body>
+</html>
